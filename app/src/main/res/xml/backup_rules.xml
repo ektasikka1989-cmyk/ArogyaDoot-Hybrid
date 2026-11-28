@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 24 Nov 2026 (gap F13): no Android auto-backup. Ask SOP history and the past-answers notebook are plain files in the
+     app's private storage and must not be copied to a cloud account. Registers and visits are encrypted and live in
+     noBackupFilesDir; the app's own password-protected backup is the supported way to move data. -->
+<full-backup-content>
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+</full-backup-content>

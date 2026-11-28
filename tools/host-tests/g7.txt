@@ -1,0 +1,2 @@
+SopExamplesTest rc=0 pass=10 fail=0
+SopHistoryTest rc=0 pass=8 fail=0
