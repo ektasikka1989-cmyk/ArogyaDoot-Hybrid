@@ -165,7 +165,7 @@ class GroqChatProvider(apiKey: String) {
     private val isGroqKey = this.apiKey.startsWith("gsk_")
     /** The model answering online, for the Settings screen. */
     // An old Meta key ("LLM|…") is not used by ArogyaDoot any more: say so instead of naming a retired model.
-    val engineLabel: String get() = when { apiKey.isBlank() -> "none"; isGroqKey -> "Groq · Qwen3.8 27B"; else -> "Unsupported key – add a Groq key" }
+    val engineLabel: String get() = when { ArogyaFlags.googleHybrid -> "Gemini ${BuildConfig.GEMINI_CLOUD_MODEL} via Firebase"; apiKey.isBlank() -> "none"; isGroqKey -> "Groq · Qwen3.8 27B"; else -> "Unsupported key – add a Groq key" }
     private val endpoint = if (isGroqKey) GROQ_ENDPOINT else ENDPOINT
     /** Live web search: Groq's search models, or Muse Spark's web_search tool on the Meta Model API. */
     val webSearchAvailable: Boolean get() = apiKey.isNotBlank()
@@ -183,13 +183,77 @@ class GroqChatProvider(apiKey: String) {
     @Volatile private var rateLimitedUntilMs: Long = 0L
     private val externalRateLimitedUntilMs = ConcurrentHashMap<String, Long>()
 
-    fun hasApiKey(): Boolean = apiKey.isNotBlank()
+    /**
+     * Competition build (#BuildHybridAI): every online request this class would send to Groq goes to Gemini in the
+     * cloud through Firebase AI Logic instead (same prompts, same token budgets, same app-side privacy gates).
+     * The OpenAI-style request body is turned into one Gemini prompt (+ the first image, if any); the reply comes back
+     * in the chat-completions shape the rest of this class parses. Gemini has no browsing tool here, so live web
+     * search is reported unavailable.
+     */
+    private val geminiHybrid: Boolean get() = ArogyaFlags.googleHybrid && ArogyaFirebaseHybrid.isReady()
+
+    private fun geminiPrompt(body: JSONObject): Pair<String, Bitmap?> {
+        val sb = StringBuilder(); var image: Bitmap? = null
+        val msgs = body.optJSONArray("messages") ?: JSONArray().also { a ->
+            body.optString("instructions").takeIf { it.isNotBlank() }?.let { a.put(JSONObject().put("role", "system").put("content", it)) }
+            when (val inp = body.opt("input")) { is String -> a.put(JSONObject().put("role", "user").put("content", inp)); is JSONArray -> for (i in 0 until inp.length()) inp.optJSONObject(i)?.let { a.put(it) } }
+        }
+        for (i in 0 until msgs.length()) {
+            val m = msgs.optJSONObject(i) ?: continue
+            val role = m.optString("role", "user")
+            val text = StringBuilder()
+            when (val c = m.opt("content")) {
+                is String -> text.append(c)
+                is JSONArray -> for (j in 0 until c.length()) {
+                    val part = c.optJSONObject(j) ?: continue
+                    when (part.optString("type")) {
+                        "text", "input_text" -> text.append(part.optString("text")).append('\n')
+                        "image_url", "input_image" -> if (image == null) {
+                            val url = part.optJSONObject("image_url")?.optString("url") ?: part.optString("image_url")
+                            val b64 = url.substringAfter("base64,", "")
+                            if (b64.isNotBlank()) image = runCatching { Base64.decode(b64, Base64.DEFAULT).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+                        }
+                    }
+                }
+            }
+            if (text.isBlank()) continue
+            val head = when (role) { "system", "developer" -> "Instructions"; "assistant" -> "Earlier reply"; else -> "User" }
+            sb.append(head).append(":\n").append(text.toString().trim()).append("\n\n")
+        }
+        return sb.toString().trim() to image
+    }
+
+    private fun geminiTokens(body: JSONObject): Int =
+        listOf("max_completion_tokens", "max_tokens", "max_output_tokens").map { body.optInt(it, 0) }.firstOrNull { it > 0 }.let { maxOf(it ?: 0, ArogyaVisitAi.HYBRID_MIN_TOKENS) }
+
+    private suspend fun geminiRequest(body: JSONObject, onDelta: ((String) -> Unit)? = null): String? {
+        val (prompt, image) = geminiPrompt(body)
+        if (prompt.isBlank()) return null
+        val t0 = System.currentTimeMillis()
+        return try {
+            val r = if (image != null) ArogyaFirebaseHybrid.generateImage(prompt, image, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, geminiTokens(body))
+                else ArogyaFirebaseHybrid.generate(prompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, geminiTokens(body), onDelta)
+            lastRequestLatencyMs = System.currentTimeMillis() - t0
+            if (r.text.isBlank()) { lastErrorDetail = "Gemini: empty reply"; null } else {
+                providerStatus = GroqProviderStatus.READY; lastSuccessAtMs = System.currentTimeMillis(); lastErrorDetail = ""
+                Log.i(TAG, "GEMINI_PROXY model=${body.optString("model")} image=${image != null} chars=${r.text.length} ms=${r.ms}")
+                r.text
+            }
+        } catch (ce: CancellationException) { throw ce } catch (e: Exception) {
+            lastErrorDetail = "Gemini: " + (e.message ?: e.javaClass.simpleName).take(200); Log.w(TAG, "GEMINI_PROXY_FAIL $lastErrorDetail"); null
+        }
+    }
+
+    private fun chatJson(text: String): String =
+        JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", text)))).toString()
+
+    fun hasApiKey(): Boolean = apiKey.isNotBlank() || geminiHybrid
     /**
      * Rate limits are transient, but repeatedly hitting a known 429 only adds latency.
      * Keep the provider eligible again automatically after the server-indicated
      * cooldown; auth failures remain the only persistent disable.
      */
-    fun canAttemptRequest(): Boolean =
+    fun canAttemptRequest(): Boolean = geminiHybrid ||
         apiKey.isNotBlank() && !authFailed && System.currentTimeMillis() >= rateLimitedUntilMs
 
     /**
@@ -199,6 +263,7 @@ class GroqChatProvider(apiKey: String) {
      * browser model is outside its provider-indicated cooldown.
      */
     fun canAttemptExternalRequest(): Boolean {
+        if (ArogyaFlags.googleHybrid) return false
         if (apiKey.isBlank() || authFailed || !webSearchAvailable) return false
         val now = System.currentTimeMillis()
         return listOf(REQUIRED_BROWSER_SEARCH_MODEL, BACKUP_BROWSER_SEARCH_MODEL)
@@ -628,7 +693,7 @@ $candidateText
     }
 
     suspend fun validateModel(): Boolean {
-        if (apiKey.isBlank()) {
+        if (apiKey.isBlank() && !geminiHybrid) {
             providerStatus = GroqProviderStatus.NO_KEY
             return false
         }
@@ -1688,6 +1753,11 @@ $candidateText
         onDelta: (String) -> Unit
     ): Pair<String?, Long> = withContext(Dispatchers.IO) {
         val t0 = System.currentTimeMillis()
+        if (ArogyaFlags.googleHybrid) {
+            var first = -1L
+            val text = geminiRequest(body) { piece -> if (first < 0 && piece.isNotBlank()) first = System.currentTimeMillis() - t0; runCatching { onDelta(piece) } }
+            return@withContext text to first
+        }
         fun cancelled(): Boolean = coroutineContext[Job]?.isActive == false
         // The Responses-API web-search shape is not an SSE chat stream; the caller retries normally.
         if (!isGroqKey && body.optString("model", "") in GROQ_ONLY_MODELS) return@withContext null to -1L
@@ -1797,7 +1867,9 @@ $candidateText
         body: JSONObject,
         perAttemptReadTimeoutMs: Long? = null
     ): Pair<String?, ErrorType?> =
-        suspendCancellableCoroutine { continuation ->
+        if (ArogyaFlags.googleHybrid) {
+            geminiRequest(body)?.let { chatJson(it) to null } ?: (null to ErrorType.UNKNOWN)
+        } else suspendCancellableCoroutine { continuation ->
             val requestStartedAt = System.currentTimeMillis()
             val requestedModel = body.optString("model", "")
             // Meta Model API: a live-information request becomes Muse Spark with its web_search

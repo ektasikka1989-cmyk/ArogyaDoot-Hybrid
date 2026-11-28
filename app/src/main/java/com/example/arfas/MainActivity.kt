@@ -295,9 +295,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ArogyaNetWatch.register(applicationContext)
         // BuildHybridAI 2026: Firebase AI Logic (Gemini Nano + cloud Gemini), then a one-time self-test in the app log.
+        // The self-test (three Gemini Nano answers + one cloud answer) runs once per installed version, not at every start,
+        // so it does not use the phone's AICore quota, battery or the cloud quota each time the app opens.
         if (ArogyaFirebaseHybrid.init(applicationContext)) lifecycleScope.launch(Dispatchers.IO) {
+            val prefs = getSharedPreferences("arogya_gemini", MODE_PRIVATE)
+            val version = runCatching { packageManager.getPackageInfo(packageName, 0).lastUpdateTime }.getOrDefault(0L)
             kotlinx.coroutines.delay(4000)
-            ArogyaFirebaseHybrid.selfTest(online = runCatching { MetaOnline.hasInternet(applicationContext) }.getOrDefault(false))
+            if (prefs.getLong("selftest_for", -1L) != version) {
+                ArogyaFirebaseHybrid.selfTest(online = runCatching { MetaOnline.hasInternet(applicationContext) }.getOrDefault(false))
+                prefs.edit().putLong("selftest_for", version).apply()
+            } else runCatching { ArogyaFirebaseHybrid.pickNanoOption() }
         }
         // Load the speech model once at app start and keep it loaded, so the first mic tap is
         // instant. Short delay so the first screen draws first. Safe to call repeatedly.
@@ -1195,7 +1202,7 @@ class MainActivity : ComponentActivity() {
         if (text.isBlank()) return
         if (!groqKeyConfigured) {
             // No key: say how to enable it instead of failing with "couldn't reach the cloud".
-            Toast.makeText(this, "Online check needs a Groq API key. Add it in Settings → Online AI.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (ArogyaFlags.googleHybrid) "Gemini (cloud) is not ready yet. Open ✨ AI → Setup and run the cloud test." else "Online check needs a Groq API key. Add it in Settings → Online AI.", Toast.LENGTH_LONG).show()
             showSettingsFromSession = true
             return
         }
@@ -1511,7 +1518,7 @@ class MainActivity : ComponentActivity() {
         onlineEngine = groqKeyStore.engine()
         groqKeySaved = groqKeyStore.groqKey().isNotBlank()
         metaKeySaved = groqKeyStore.metaKey().isNotBlank()
-        groqKeyConfigured = groqKeyStore.getKey().isNotBlank()
+        groqKeyConfigured = groqKeyStore.getKey().isNotBlank() || (ArogyaFlags.googleHybrid && ArogyaFirebaseHybrid.isReady())
     }
 
     private fun switchOnlineEngine(engine: GroqKeyStore.Engine) {

@@ -64,6 +64,7 @@ object ArogyaCloudOutcome {
         val model = if (engineLabel.contains("Muse")) "Muse Spark 1.3 (Meta) • online" else if (engineLabel == "none" || engineLabel.isBlank()) "Cloud model • online" else "$engineLabel • online"
         val reason = when {
             outcome == "ok" -> return null
+            outcome == "unavailable" && ArogyaFlags.googleHybrid -> if (providerStatus == "NO_KEY") "cloud Gemini (Firebase) is not ready" else "no internet"
             outcome == "unavailable" -> when (providerStatus) {
                 "NO_KEY" -> "no Groq key saved"
                 "AUTH_FAILED" -> "the Groq key was rejected — check it in Settings"

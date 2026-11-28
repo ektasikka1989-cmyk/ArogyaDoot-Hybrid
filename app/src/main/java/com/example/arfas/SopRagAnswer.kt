@@ -14,7 +14,7 @@ object SopRagAnswer {
     /** Follow-up dimension: the passages give different instructions and her question does not say which applies. */
     const val DIFFERENCE = "guideline_difference"
 
-    private fun text(s: SopNavSource) = (s.heading.trim() + "\n" + s.passage.trim()).trim()
+    internal fun text(s: SopNavSource) = (s.heading.trim() + "\n" + s.passage.trim()).trim()
 
     /**
      * Ranks [pool] (E5 lane order, distinct) for the worker's question and each planned concern and keeps at most [k].
@@ -80,9 +80,9 @@ How to answer:
 2. Find what the passages say for this patient and these problems. If a passage is about a different group of people (for example children when the patient is an adult) or about a different problem, do not use it.
 3. Write practical steps she can follow now: what to check, what to do, and when and where to refer. If the patient has a danger sign that needs urgent referral, say that first.
 4. Cover every problem she asked about. If the passages say nothing about one of them, say so for that problem.
-5. Give a medicine dose only if a passage gives it for this patient's age or weight, and copy the numbers exactly.
-6. Use only information from the passages. Do not add anything from your own knowledge. Do not copy forms, checklists or long lists that do not fit her question.
-7. Put the passage number after each fact, like [2].
+5. Give a medicine dose only if a passage gives it for this patient's age or weight, and copy the numbers exactly. When a passage says a step is only for some people (an age group, a stage of pregnancy), say whom it is for.
+6. Use only information from the passages. Do not add anything from your own knowledge. Do not say the ASHA does a task (uses an app or record, gives a medicine) unless a passage says so. Do not copy forms, checklists or long lists that do not fit her question.
+7. End every sentence with the number of the passage that says it, like [2]. If no passage says it, leave it out.
 8. Write in the same language and script as her question (Hindi, Roman Hindi, Hinglish or English), in simple words. The passages are in English; translate what you use.
 9. Use only the passages that are about her situation (the same person, condition and stage). Ignore any passage about something else, even if it was given. If none is about her situation, tell her in one sentence that the guidelines found do not cover it.
 10. Begin with one line, always in English: ACTION: followed by exactly one of REFER TODAY, TELL THE ANM, CARE AT HOME or INFORMATION, as the passages say for this patient. Then write the answer.
@@ -112,7 +112,18 @@ Keep the answer short and clear: a few sentences or a short numbered list."""
     fun prompt(original: String, replies: List<String>, passages: List<SopNavSource>): String {
         val quotes = passages.mapIndexed { i, s -> "[${i + 1}] (${s.title}, page ${s.page ?: "?"})\n${text(s)}" }.joinToString("\n\n")
         val added = replies.filter { it.isNotBlank() }.joinToString("") { "\nShe later added: ${it.trim()}" }
-        return "$INSTRUCTIONS\n\nGuideline passages:\n$quotes\n\nASHA worker's question: ${original.trim()}$added"
+        return "$INSTRUCTIONS\n\nGuideline passages:\n$quotes\n\nASHA worker's question: ${original.trim()}$added\n\n${languageLine(original)}"
+    }
+
+    /**
+     * 28 Nov 2026 (first Gemini Nano answer in airplane mode): an English question was answered in Roman Hindi; the small
+     * model did not apply rule 8 by itself. The app already knows the question's script, so the language is named once
+     * more at the end of the prompt, where a small model follows it. Rule 8 itself is unchanged.
+     */
+    fun languageLine(original: String): String = when (SopRagLanguage.style(original)) {
+        SopRagLanguage.Style.HINDI_SCRIPT -> "Write the answer in Hindi, in Devanagari script."
+        SopRagLanguage.Style.ROMAN_HINDI -> "Write the answer in Roman Hindi (Hindi words in English letters), like her question."
+        else -> "Write the answer in English, like her question."
     }
 
     /**
@@ -150,6 +161,23 @@ Keep the answer short and clear: a few sentences or a short numbered list."""
      * Lines citing a passage that was sent are kept (numbers outside 1..[count] are removed from them); headings and
      * blank lines stay; any other line is dropped. "" when nothing cited is left.
      */
+    /**
+     * 28 Nov 2026: Gemini writes passage numbers in other shapes ("[Passage 2]", "[2-4]", "【2】"). They are rewritten to the
+     * app's own "[2]" / "[2, 3, 4]" form so the citation checks read them. Only the bracket form changes, never a number;
+     * numbers outside 1..[count] are left as written (the checks then ignore them).
+     */
+    const val UNCITED_RETRY_LINE = "Your reply had no passage numbers. Write the answer again from the passages above. End every sentence with the number of the passage that says it, like [2]. If no passage says it, leave it out."
+
+    fun normalizeCitations(text: String, count: Int): String {
+        var out = text.replace('【', '[').replace('】', ']')
+        out = Regex("\\[\\s*(?:passage|source|ref|reference|अंश|स्रोत)\\s*#?\\s*(\\d+)\\s*]", RegexOption.IGNORE_CASE).replace(out) { "[" + it.groupValues[1] + "]" }
+        out = Regex("\\[\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*]").replace(out) { m ->
+            val a = m.groupValues[1].toInt(); val b = m.groupValues[2].toInt()
+            if (a in 1..count && b in a..count && b - a <= 8) (a..b).joinToString(", ", "[", "]") else m.value
+        }
+        return out
+    }
+
     fun onlineCited(answer: String, count: Int): String {
         val num = Regex("\\[([\\d,\\s]+)]")
         val kept = answer.lines().mapNotNull { line ->

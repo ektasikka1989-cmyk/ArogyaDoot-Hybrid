@@ -15,8 +15,14 @@ object ArogyaHybridPolicy {
     enum class Mode { PREFER_ON_DEVICE, PREFER_IN_CLOUD, ONLY_ON_DEVICE, ONLY_IN_CLOUD }
     data class Step(val mode: Mode, val cloudPrompt: Boolean)
 
-    fun steps(cloudAllowed: Boolean, cloudFirst: Boolean, online: Boolean, promptsDiffer: Boolean): List<Step> = when {
+    /**
+     * [nanoAvailable] = false when this phone reported Gemini Nano as not available (28 Nov 2026 phone log: a PREFER_ON_DEVICE
+     * request then went to the cloud and failed, and the next ONLY_IN_CLOUD step sent the same request again, using the
+     * free per-minute quota twice). With no Nano and internet, the request goes to the cloud once.
+     */
+    fun steps(cloudAllowed: Boolean, cloudFirst: Boolean, online: Boolean, promptsDiffer: Boolean, nanoAvailable: Boolean = true): List<Step> = when {
         !cloudAllowed -> listOf(Step(Mode.ONLY_ON_DEVICE, false))
+        !nanoAvailable && online -> listOf(Step(Mode.ONLY_IN_CLOUD, promptsDiffer))
         promptsDiffer -> when {
             cloudFirst && online -> listOf(Step(Mode.ONLY_IN_CLOUD, true), Step(Mode.ONLY_ON_DEVICE, false))
             online -> listOf(Step(Mode.ONLY_ON_DEVICE, false), Step(Mode.ONLY_IN_CLOUD, true))

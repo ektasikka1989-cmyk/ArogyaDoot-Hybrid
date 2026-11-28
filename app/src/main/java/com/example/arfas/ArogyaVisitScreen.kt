@@ -931,8 +931,9 @@ fun ArogyaVisitScreen(
                         saveOfferQ=askedQ; return
                     }
                     // Online = Groq (Meta retired). The old MetaOnline.ready() check needed a Meta key, so it always blocked here.
-                    if(ArogyaCloud.groqKey(context).isBlank()) {
-                        aiError=tr("Online needs a Groq API key — add it in Settings. You can save the question meanwhile.",
+                    if(if (ArogyaFlags.googleHybrid) !ArogyaFirebaseHybrid.isReady() else ArogyaCloud.groqKey(context).isBlank()) {
+                        aiError=if (ArogyaFlags.googleHybrid) tr("Gemini (cloud) is not ready yet — run the cloud test in ✨ AI → Setup. You can save the question meanwhile.",
+                            "Gemini (क्लाउड) अभी तैयार नहीं — ✨ AI → Setup में क्लाउड जाँच चलाएँ। तब तक सवाल सहेज सकते हैं।") else tr("Online needs a Groq API key — add it in Settings. You can save the question meanwhile.",
                             "ऑनलाइन के लिए Groq API key चाहिए — Settings में जोड़ें। तब तक सवाल सहेज सकते हैं।")
                         saveOfferQ=askedQ; return
                     }

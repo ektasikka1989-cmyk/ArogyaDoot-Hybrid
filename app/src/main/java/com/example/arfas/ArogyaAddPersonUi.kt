@@ -141,13 +141,13 @@ private fun PhotoPersonStep(hindi: Boolean, ai: ArogyaVisitAi?, onDone: (List<Be
                 // Handwritten slip or register (OCR found too little): Gemma reads the photo on the phone. Person photos
                 // never go online, so this is the handwriting reader. Every person still goes to the ASHA's review.
                 if (!phoneGood && ArogyaLocalVision.ready(ai.localModel())) {
-                    msg = tr("Gemma is reading the handwriting on this phone…", "Gemma फ़ोन पर लिखावट पढ़ रहा है…")
+                    msg = tr("Gemini Nano is reading the handwriting on this phone…", "Gemini Nano फ़ोन पर लिखावट पढ़ रहा है…")
                     val seen = ArogyaLocalVision.readPhoto(ai.localModel(), bmp, ArogyaPhotoText.Kind.PERSON)?.let { ArogyaPhotoText.people(it) }.orEmpty()
                     Log.i("ArogyaDemo", "AROGYA_PERSON_READ gemma_people=${seen.size} phone_rows=${tableRows.size}")
                     if (seen.isNotEmpty()) {
                         val withId = if (seen.size == 1) listOf(phoneRules.filterKeys { it == "aadhaar" } + seen[0]) else seen
-                        msg = tr("Read by Gemma on this phone — an AI reading of handwriting. Check every person and value.",
-                            "Gemma ने फ़ोन पर पढ़ा — लिखावट का AI पाठ। हर व्यक्ति और हर जानकारी जाँचें।")
+                        msg = tr("Read by Gemini Nano on this phone — an AI reading of handwriting. Check every person and value.",
+                            "Gemini Nano ने फ़ोन पर पढ़ा — लिखावट का AI पाठ। हर व्यक्ति और हर जानकारी जाँचें।")
                         onDone(withId.map { ArogyaPersonCsv.toBeneficiary(it) }); return@launch
                     }
                 }
@@ -359,7 +359,7 @@ private fun PdfPersonStep(hindi: Boolean, ai: ArogyaVisitAi?, onDone: (List<Bene
                         // 11 Nov 2026 (AN): a PDF that is not a register (a guide, a letter) stops after two pages with
                         // nobody on them instead of reading every page.
                         if (found.isEmpty() && emptyPages >= 2) { Log.i("ArogyaDemo", "AROGYA_PERSON_PDF_STOP pages_without_people=$emptyPages"); break }
-                        msg = tr("Gemma is reading page ${i + 1} on this phone…", "Gemma फ़ोन पर पेज ${i + 1} पढ़ रहा है…")
+                        msg = tr("Gemini Nano is reading page ${i + 1} on this phone…", "Gemini Nano फ़ोन पर पेज ${i + 1} पढ़ रहा है…")
                         val got = ArogyaLocalVision.readPhoto(ai.localModel(), b, ArogyaPhotoText.Kind.PERSON)?.let { ArogyaPhotoText.people(it) }.orEmpty()
                         if (got.isEmpty()) emptyPages++
                         got.forEach { found += ArogyaPersonCsv.toBeneficiary(it) }
@@ -369,7 +369,7 @@ private fun PdfPersonStep(hindi: Boolean, ai: ArogyaVisitAi?, onDone: (List<Bene
                 }
                 if (full.trim().length < 4) {
                     val g = gemmaPeople()
-                    if (g.isNotEmpty()) { busy = false; msg = tr("Read by Gemma on this phone — check every person.", "Gemma ने फ़ोन पर पढ़ा — हर व्यक्ति जाँचें।") + pagesNote; onDone(g); return@launch }
+                    if (g.isNotEmpty()) { busy = false; msg = tr("Read by Gemini Nano on this phone — check every person.", "Gemini Nano ने फ़ोन पर पढ़ा — हर व्यक्ति जाँचें।") + pagesNote; onDone(g); return@launch }
                     throw IllegalStateException(tr("No readable text in this PDF.", "PDF में पढ़ने लायक अक्षर नहीं मिले।") + pagesNote)
                 }
                 // Tabular first: a header line matching 2+ known columns, then data lines.

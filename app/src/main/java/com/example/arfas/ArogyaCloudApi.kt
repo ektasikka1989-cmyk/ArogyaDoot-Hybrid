@@ -25,8 +25,15 @@ object GroqCloud {
 
 /** Home mode-switch status line: text + ok (true = green, false = amber). Pure, host-tested. */
 object ArogyaModeStatus {
-    fun line(cloudFirst: Boolean, online: Boolean, hasKey: Boolean, hindi: Boolean): Pair<String, Boolean> {
+    fun line(cloudFirst: Boolean, online: Boolean, hasKey: Boolean, hindi: Boolean, hybrid: Boolean = ArogyaFlags.googleHybrid): Pair<String, Boolean> {
         fun tr(en: String, hi: String) = if (hindi) hi else en
+        // BuildHybridAI 2026 build: hasKey = Firebase AI Logic is set up.
+        if (hybrid) return when {
+            !cloudFirst -> tr("Local first · Gemini Nano on this phone, cloud Gemini only if needed", "फ़ोन पहले · इसी फ़ोन पर Gemini Nano, ज़रूरत हो तभी क्लाउड Gemini") to true
+            !online -> tr("Online selected · no internet — Gemini Nano on this phone", "ऑनलाइन चुना · इंटरनेट नहीं — इसी फ़ोन पर Gemini Nano") to false
+            !hasKey -> tr("Online · Firebase is not set up in this build", "ऑनलाइन · इस बिल्ड में Firebase सेट नहीं") to false
+            else -> tr("Online · Gemini via Firebase ✓ · internet ✓", "ऑनलाइन · Firebase से Gemini ✓ · इंटरनेट ✓") to true
+        }
         return when {
             !cloudFirst -> tr("Offline · everything runs on this phone", "ऑफ़लाइन · सब कुछ इसी फ़ोन पर चलता है") to true
             !online -> tr("Online selected · no internet — using phone", "ऑनलाइन चुना · इंटरनेट नहीं — फ़ोन इस्तेमाल होगा") to false

@@ -151,13 +151,21 @@ object ArogyaCloud {
     }
 
     fun status(c: Context): String {
+        if (ArogyaFlags.googleHybrid) return listOf(
+            "Order: " + (if (cloudFirst(c)) "Cloud first" else "Local first") + " (from Settings, same as Ask SOP)",
+            "AI: Firebase AI Logic hybrid inference — Gemini Nano on this phone, Gemini (" + ArogyaFirebaseHybrid.cloudModel() + ") in the cloud",
+            "Firebase: " + (if (ArogyaFirebaseHybrid.isReady()) "ready (App Check on)" else "not set up: " + ArogyaFirebaseHybrid.lastError.take(80)),
+            "Patient photos, cards and attachments: Gemini Nano only (never sent to the cloud)",
+            "Voice: Whisper on the phone",
+            "Reading aloud: offline Android voice"
+        ).joinToString("\n")
         val ep = textEndpoint(c); val gk = groqKey(c).isNotBlank(); val tk = togetherKey(c).isNotBlank()
         return listOf(
             "Order: " + (if (cloudFirst(c)) "Cloud first" else "Local first") + " (from Settings, same as Ask SOP)",
             "Forms & text: " + (ep?.let { it.label + if (keyFor(c, it).isNotBlank()) " (key saved)" else " (no key — phone model used)" } ?: "phone model only (offline)"),
             "Voice: Whisper on the phone",
             "Reading aloud: " + if (cloudFirst(c)) "best Android voice (online voice when there is signal)" else "offline Android voice",
-            "Photo counting: Gemma estimate on the phone, confirmed by tapping",
+            "Photo counting: Gemini Nano estimate on the phone, confirmed by tapping",
             "Groq key: ${if (gk) "✓ (Settings)" else "— add it in Settings"}"
         ).joinToString("\n")
     }
@@ -176,7 +184,7 @@ fun ArogyaModeSwitch(hindi: Boolean, context: Context, refresh: Int = 0, onOpenS
     val tick = refresh + ownTick
     val online = remember(tick) { MetaOnline.hasInternet(context) }
     val cloudFirst = remember(tick) { ArogyaCloud.cloudFirst(context) }
-    val hasKey = remember(tick) { ArogyaCloud.groqKey(context).isNotBlank() }
+    val hasKey = remember(tick) { if (ArogyaFlags.googleHybrid) ArogyaFirebaseHybrid.isReady() else ArogyaCloud.groqKey(context).isNotBlank() }
     val (modeText, modeOk) = remember(cloudFirst, online, hasKey, hindi) { ArogyaModeStatus.line(cloudFirst, online, hasKey, hindi) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -208,21 +216,28 @@ fun ArogyaCloudSettingsDialog(hindi: Boolean = false, onDismiss: () -> Unit) {
     }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(tr("☁ Cloud or phone AI", "☁ क्लाउड या फ़ोन AI")) }, text = {
         Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(tr("Online features need a Groq API key. Everything works offline without it.",
-                "ऑनलाइन फ़ीचर को Groq API key चाहिए। उसके बिना भी सब ऑफ़लाइन चलता है।"), fontWeight = FontWeight.Bold)
-            Text(tr("One setting for every AI action — answers, forms, card reading, messages. Cloud first: Groq's cloud model, and the phone takes over automatically with no signal, a slow network or an error. Local first: the phone, and the cloud only if the phone cannot do it. The Groq key is in the app's Settings.",
-                "हर AI काम के लिए एक सेटिंग — जवाब, फ़ॉर्म, कार्ड पढ़ना, संदेश। क्लाउड पहले: Groq का क्लाउड मॉडल, और बिना सिग्नल, धीमे नेटवर्क या गलती पर फ़ोन अपने आप ले लेता है। फ़ोन पहले: फ़ोन, और क्लाउड तभी जब फ़ोन न कर पाए। Groq key ऐप की Settings में है।"),
+            Text(tr("Online answers use Gemini in the cloud through Firebase AI Logic (no key to enter). Offline, Gemini Nano answers on supported phones.",
+                "ऑनलाइन जवाब Firebase AI Logic से क्लाउड Gemini देता है (कोई key नहीं)। बिना इंटरनेट, समर्थित फ़ोन पर Gemini Nano जवाब देता है।"), fontWeight = FontWeight.Bold)
+            Text(tr("One setting for every AI action — answers, forms, card reading, messages. Cloud first: Gemini in the cloud, and the phone takes over automatically with no signal, a slow network or an error. Local first: the phone, and the cloud only if the phone cannot do it. The Gemini key is in the app's Settings.",
+                "हर AI काम के लिए एक सेटिंग — जवाब, फ़ॉर्म, कार्ड पढ़ना, संदेश। क्लाउड पहले: Gemini का क्लाउड मॉडल, और बिना सिग्नल, धीमे नेटवर्क या गलती पर फ़ोन अपने आप ले लेता है। फ़ोन पहले: फ़ोन, और क्लाउड तभी जब फ़ोन न कर पाए। Gemini key ऐप की Settings में है।"),
                 style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = cloudFirst, onClick = { cloudFirst = true }, label = { Text(tr("☁ Cloud first", "☁ क्लाउड पहले")) })
                 FilterChip(selected = !cloudFirst, onClick = { cloudFirst = false }, label = { Text(tr("📱 Local first", "📱 फ़ोन पहले")) })
             }
             if (saved.isNotBlank()) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) { Text(saved, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall) }
-            Text(tr("Cloud model: ", "क्लाउड मॉडल: ") + (ArogyaModelEndpoints.byId("groq")?.label ?: "Groq"), fontWeight = FontWeight.Bold)
+            Text(tr("Cloud model: ", "क्लाउड मॉडल: ") + "Gemini (" + ArogyaFirebaseHybrid.cloudModel() + ") · Firebase AI Logic", fontWeight = FontWeight.Bold)
             OutlinedButton(onClick = {
                 persist(); testing = true; test = ""
                 scope.launch {
                     test = withContext(Dispatchers.IO) {
+                        if (ArogyaFlags.googleHybrid) {
+                            if (!ArogyaCloud.online(context)) return@withContext tr("No internet right now.", "अभी इंटरनेट नहीं है।")
+                            return@withContext try {
+                                val r = ArogyaFirebaseHybrid.generate("Name one ORS ingredient in one sentence.", ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, 256)
+                                "✓ " + r.label + " · ${r.ms} ms: \"${r.text.take(40)}\""
+                            } catch (e: CancellationException) { throw e } catch (e: Exception) { "✗ ${e.message?.take(160)}" }
+                        }
                         val ep = ArogyaModelEndpoints.byId(choice) ?: return@withContext tr("Choose a cloud model first.", "पहले क्लाउड मॉडल चुनें।")
                         if (!ArogyaCloud.online(context)) return@withContext tr("No internet right now.", "अभी इंटरनेट नहीं है।")
                         val key = ArogyaCloud.keyFor(context, ep); if (key.isBlank()) return@withContext tr("No key saved for ${ep.label}.", "${ep.label} के लिए key नहीं है।")
@@ -291,7 +306,7 @@ fun SamCountDialog(hindi: Boolean = false, balances: Map<String, Int>, vision: M
         "mobilesam_dino" -> "MobileSAM + DINOv2 (estimate)"
         "dino_grid" -> "DINOv2 grid (estimate)"
         "sam31" -> "SAM 3.1"
-        "gemma" -> tr("Gemma estimate, confirmed by tapping", "Gemma अनुमान, उँगली से पक्का किया")
+        "gemma" -> tr("Gemini Nano estimate, confirmed by tapping", "Gemini Nano अनुमान, उँगली से पक्का किया")
         else -> tr("Counted by tapping", "उँगली से गिना")
     }
 
@@ -387,12 +402,12 @@ fun SamCountDialog(hindi: Boolean = false, balances: Map<String, Int>, vision: M
                         "फ़ोटो में एक $item दबाएँ, ताकि फ़ोन सीखे कि क्या गिनना है।")
                 } else if (ArogyaLocalVision.ready(localModel)) {
                     // Meta counters are retired: Gemma looks at the photo and estimates; the ASHA taps to confirm.
-                    busy = true; phase = "counting"; msg = tr("Gemma is looking at the photo…", "Gemma फ़ोटो देख रहा है…")
+                    busy = true; phase = "counting"; msg = tr("Gemini Nano is looking at the photo…", "Gemini Nano फ़ोटो देख रहा है…")
                     val est = try { ArogyaLocalVision.estimateCount(localModel, bmp, phrase.ifBlank { item }) } finally { busy = false }
                     phase = "manual"
                     if (est != null) { engine = "gemma"; foundN = est
-                        msg = tr("Gemma estimates about $est. Tap each item to confirm — the saved count is your taps.",
-                            "Gemma का अनुमान लगभग $est है। हर सामान दबाकर पक्का करें — आपकी गिनती ही सेव होगी।") }
+                        msg = tr("Gemini Nano estimates about $est. Tap each item to confirm — the saved count is your taps.",
+                            "Gemini Nano का अनुमान लगभग $est है। हर सामान दबाकर पक्का करें — आपकी गिनती ही सेव होगी।") }
                     else msg = tr("Could not estimate — tap each item yourself.", "अनुमान नहीं लगा — हर सामान खुद दबाएँ।")
                 } else {
                     phase = "manual"

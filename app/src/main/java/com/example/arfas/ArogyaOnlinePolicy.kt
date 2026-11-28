@@ -32,6 +32,21 @@ object ArogyaOnlinePolicy {
         .replace(Regex("(?<!\\d)(?:\\+?\\d[ -]?){10,14}(?!\\d)"), "[number removed]")
         .replace(Regex("\\b\\d{10,}\\b"), "[number removed]")
 
+    /**
+     * 28 Nov 2026 (gap D16): an Ask SOP question can name a registered person. Before it goes to the cloud, e-mails and
+     * phone-like numbers are removed (as [scrubGeneric]) and so are the names in the ASHA's register. A name of two or
+     * more words is matched in any letter case; a one-word name only with the same capitals, so a person called
+     * "Asha" does not remove the word "ASHA".
+     */
+    fun scrubKnownPeople(text: String, names: Collection<String>): String {
+        var out = scrubGeneric(text)
+        for (n in names.map { it.trim().replace(Regex("\\s+"), " ") }.filter { it.length >= 3 }.distinct().sortedByDescending { it.length }) {
+            val opts = if (n.contains(' ')) setOf(RegexOption.IGNORE_CASE) else emptySet()
+            out = out.replace(Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(n) + "(?![\\p{L}\\p{N}])", opts), "[name removed]")
+        }
+        return out
+    }
+
     /** Removes the visit's known identifiers, e-mail addresses and phone numbers from text leaving the device. */
     fun scrub(text:String,visit:ArogyaVisit):String {
         var question=text

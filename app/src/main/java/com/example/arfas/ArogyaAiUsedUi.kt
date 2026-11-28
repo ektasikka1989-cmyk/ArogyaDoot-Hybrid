@@ -16,8 +16,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 
 /**
- * Small tag beside an AI result: "✨ Qwen3.8 27B ☁". Tap it → a small box names every step that made this
- * answer (e.g. "Phone: ML Kit + rules → incomplete; Qwen3.8 27B, online"). Tapping anywhere else closes it.
+ * Small tag beside an AI result: "✨ Gemini (cloud) ☁". Tap it → a small box names every step that made this
+ * answer (e.g. "Phone: ML Kit + rules → incomplete; Gemini (cloud), online"). Tapping anywhere else closes it.
  * Shows only what actually ran for this answer (the engine text recorded by the feature), never a guess.
  */
 /**
@@ -83,14 +83,14 @@ fun ReadOnlineOffer(captured: List<String>, missing: List<String>, hindi: Boolea
             if (captured.isNotEmpty()) Text(tr("Captured: ", "पढ़ा गया: ") + captured.joinToString(", "), fontSize = 12.sp)
             Text(tr("Not captured: ", "नहीं पढ़ा गया: ") + missing.joinToString(", "), fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             // Person and card photos never leave the phone (privacy): Gemma reads them again on the phone instead.
-            Text(if (onPhone) tr("For a better reading, let Gemma read the photo on this phone (good for handwriting).", "बेहतर पढ़ाई के लिए Gemma से फ़ोन पर फ़ोटो पढ़वाएँ (लिखावट के लिए अच्छा)।")
+            Text(if (onPhone) tr("For a better reading, let Gemini Nano read the photo on this phone (good for handwriting).", "बेहतर पढ़ाई के लिए Gemini Nano से फ़ोन पर फ़ोटो पढ़वाएँ (लिखावट के लिए अच्छा)।")
                 else tr("For a better reading, read this photo online.", "बेहतर पढ़ाई के लिए यह फ़ोटो ऑनलाइन पढ़ें।"), fontSize = 12.sp)
             Button(onClick = onReadOnline, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 Text(when {
-                    busy && onPhone -> tr("Gemma is reading…", "Gemma पढ़ रहा है…")
-                    busy -> tr("Qwen3 is reading…", "Qwen3 पढ़ रहा है…")
-                    onPhone -> tr("📱 Read again with Gemma (on this phone)", "📱 Gemma से दोबारा पढ़ें (फ़ोन पर)")
-                    else -> tr("☁ Read online with Qwen3 (Groq)", "☁ Qwen3 (Groq) से ऑनलाइन पढ़ें")
+                    busy && onPhone -> tr("Gemini Nano is reading…", "Gemini Nano पढ़ रहा है…")
+                    busy -> tr("Gemini (cloud) is reading…", "Gemini (cloud) पढ़ रहा है…")
+                    onPhone -> tr("📱 Read again with Gemini Nano (on this phone)", "📱 Gemini Nano से दोबारा पढ़ें (फ़ोन पर)")
+                    else -> tr("☁ Read online with Gemini (cloud)", "☁ Gemini (cloud) से ऑनलाइन पढ़ें")
                 })
             }
             Text(if (onPhone) tr("The photo stays on this phone.", "फ़ोटो इसी फ़ोन पर रहती है।") else tr("Medicine labels carry no personal details; nothing else is sent.", "दवा के लेबल पर निजी जानकारी नहीं होती; और कुछ नहीं भेजा जाता।"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

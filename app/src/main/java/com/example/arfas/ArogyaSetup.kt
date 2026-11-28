@@ -33,7 +33,12 @@ object ArogyaSetup {
 
     /** Setup wizard status: models (Gemma installed), guide, Groq key. Call off the main thread. */
     fun status(c: Context, guideReady: Boolean): ArogyaSetupPlan.Status =
-        ArogyaSetupPlan.Status(gemmaInstalled(c), guideReady, runCatching { GroqKeyStore(c.applicationContext).groqKey().isNotBlank() }.getOrDefault(false))
+        ArogyaSetupPlan.Status(if (ArogyaFlags.googleHybrid) nanoReady() else gemmaInstalled(c), guideReady, (ArogyaFlags.googleHybrid && ArogyaFirebaseHybrid.isReady()) || runCatching { GroqKeyStore(c.applicationContext).groqKey().isNotBlank() }.getOrDefault(false))
+
+    /** BuildHybridAI build: Gemini Nano is downloaded and usable on this phone (preview, else stable). Off the main thread. */
+    fun nanoReady(): Boolean = ArogyaFirebaseHybrid.isReady() && runCatching {
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(8_000L) { ArogyaFirebaseHybrid.pickNanoOption() } } == "AVAILABLE"
+    }.getOrDefault(false)
 
     /** The Gemma 3n bundle in filesDir/models (the offline engine). Call off the main thread. */
     fun gemmaInstalled(c: Context): Boolean = runCatching { ModelFileManager(c.applicationContext).isModelInstalled(ModelFileManager.ModelType.GEMMA_E2B) }.getOrDefault(false)

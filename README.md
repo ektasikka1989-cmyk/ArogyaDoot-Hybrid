@@ -42,11 +42,14 @@ flowchart LR
 | [`ArogyaHybridPolicy.kt`](app/src/main/java/com/example/arfas/ArogyaHybridPolicy.kt) | Pure Kotlin routing rules above (host-tested: `tools/host-tests/HybridPolicyTest.kt`) |
 | [`ArogyaVisitAi.kt`](app/src/main/java/com/example/arfas/ArogyaVisitAi.kt) | `route()` (about 15 AI features) and Ask SOP (plan, pick, answer) call the provider; same prompts and checks as before |
 | [`ArogyaSetupUi.kt`](app/src/main/java/com/example/arfas/ArogyaSetupUi.kt) | Setup: Gemini Nano status, download and an offline test; cloud Gemini test |
+| [`ArogyaLocalVision.kt`](app/src/main/java/com/example/arfas/ArogyaLocalVision.kt) | Photos of cards and registers: Gemini Nano reads the image on the phone (text + one image); these photos never go online |
+| [`ArogyaPhotoVision.kt`](app/src/main/java/com/example/arfas/ArogyaPhotoVision.kt) | Medicine-label photos only, when the ASHA presses *Read online*: cloud Gemini reads the label |
+| [`GroqChatProvider.kt`](app/src/main/java/com/example/arfas/GroqChatProvider.kt) | The older voice assistant's online requests are sent to cloud Gemini through the same provider (no other cloud AI service is called) |
 
 - SDKs: `com.google.firebase:firebase-ai:18.2.0`, `firebase-ai-ondevice:16.0.0-beta08`, `firebase-appcheck-debug:20.1.0`.
 - On-device model: **Gemini Nano 4 Full [Preview]** (`OnDeviceModelOption.PREVIEW`); falls back to the stable Nano on phones that have only that.
 - Cloud model: `gemini-3.5-flash` (configurable), thinking level LOW; the app's answer budgets are kept (thinking gets its own room).
-- App Check is enforced; this build uses the debug provider (accepted by the competition rules).
+- App Check is integrated: every Firebase AI Logic request carries an App Check token from the debug provider (debug tokens are accepted by the competition rules). During judging, enforcement for Firebase AI Logic is set to **monitoring** in the Firebase console, so the cloud works on judges' phones whose debug tokens are not registered; it is switched back to **enforced** after judging. The API key is restricted to the Android app `com.arogyadoot.hybrid`.
 
 ## Features
 
@@ -54,6 +57,9 @@ flowchart LR
   short answer with an ACTION line (refer today / tell the ANM / care at home) and [n] citations to document and page;
   opens the original PDF page; asks one clarifying question when the guideline depends on age or weight; says so when
   the guidelines do not cover the question.
+  Every cited sentence is checked on the phone by the re-ranker: when a different passage clearly says it, the line is
+  marked "(not in [1]; see [2])" so the ASHA can open the right page; nothing is removed or rewritten.
+  Before a question goes to the cloud, phone numbers, e-mails and names from the ASHA's register are removed from it.
 - **Registers by photo**: MCP card photo → on-phone OCR (ML Kit, Devanagari + Latin) + Gemini Nano → immunisation,
   ANC and growth records; official MCP card pages drawn as printed; registers, ASHA diary and cards stay in sync.
 - **Visits and forms**: voice or typed notes → official form columns (HBNC, HBYC, ANC); danger signs flagged by fixed rules.
@@ -98,8 +104,8 @@ On-device Gemini Nano needs a supported phone (for example Pixel 9/10, Galaxy S2
 - On a phone with Gemini Nano 4 (AICore Developer Preview on): turn on airplane mode, open **Ask SOP**, ask
   *"8 month pregnant woman has bleeding, what to do?"* → answer labelled *Gemini Nano (offline)* with citations.
 - With internet and **Settings → Cloud first**: the same question is answered by cloud Gemini, with the same citations.
-- Cloud calls need the Firebase App Check debug token of that install to be registered; on an unregistered phone the
-  app still works fully offline where Gemini Nano is available, and says clearly when the cloud refused.
+- Cloud Gemini works on any phone that installs the test APK (App Check is in monitoring mode during judging, see above).
+  With no internet, or on a phone without Gemini Nano, the app says which side answered or why one could not.
 
 ## What was built during the submission period (from 11 Nov 2026) and what existed before
 

@@ -199,9 +199,9 @@ object PramaanSelfTest {
             if (runtime.isGroqKeyConfigured()) {
                 val t0 = System.currentTimeMillis()
                 val ok = runCatching { withTimeoutOrNull(30_000) { runtime.validateGroqConnection() } == true }.getOrDefault(false)
-                add(Check("Online", "Groq key works", ok, System.currentTimeMillis() - t0, runtime.groqProviderStatus().name))
+                add(Check("Online", if (ArogyaFlags.googleHybrid) "Cloud Gemini (Firebase) works" else "Groq key works", ok, System.currentTimeMillis() - t0, runtime.groqProviderStatus().name))
             } else {
-                add(Check("Online", "Groq key", false, 0, "not set (online features off — optional)"))
+                add(Check("Online", if (ArogyaFlags.googleHybrid) "Cloud Gemini (Firebase)" else "Groq key", false, 0, if (ArogyaFlags.googleHybrid) "Firebase not ready (online features off)" else "not set (online features off — optional)"))
             }
 
             // Leave the user in a clean chat with their KB setting restored.

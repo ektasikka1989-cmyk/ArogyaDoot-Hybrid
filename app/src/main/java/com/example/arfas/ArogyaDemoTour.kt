@@ -615,7 +615,7 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                     sopNavPlan = parsed
                     sopNavDemo = engine.sopNavigate(parsed)
                     ticks += ArogyaAiTick("SOP retrieval + cited summary", "SOP खोज + स्रोत सहित सार",
-                        "Local Gemma + installed KB",
+                        "Local Gemini Nano + installed KB",
                         System.currentTimeMillis() - tnav, false)
                 }
                 // The MCP scene opens Neha's official card, filled from the visit.
@@ -720,7 +720,7 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
         if (scale < 1f) Bitmap.createScaledBitmap(raw, (raw.width * scale).toInt(), (raw.height * scale).toInt(), true) else raw
     }
 
-    // "Read online with Qwen": the phone's offline reading was incomplete, so the ASHA asks for the same photo
+    // "Read online with Gemini": the phone's offline reading was incomplete, so the ASHA asks for the same photo
     // to be read online. Nothing is sent before she presses it. The steps (phone first, then cloud) stay visible in
     // the result's tag, so the demo shows exactly where each answer came from.
     fun readOnline(kind: String) {
@@ -732,46 +732,47 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                 if (kind == "person" || kind == "card") {
                     // Person and card photos never go online: Gemma reads them again on the phone.
                     val lm = ai?.localModel()
-                    if (!ArogyaLocalVision.ready(lm)) { onlineNote = tr("Gemma's vision is not ready on this phone. Type the missing details.", "इस फ़ोन पर Gemma की दृष्टि तैयार नहीं। बाकी जानकारी टाइप करें।"); return@launch }
+                    if (!ArogyaLocalVision.ready(lm)) { onlineNote = tr("Gemini Nano's vision is not ready on this phone. Type the missing details.", "इस फ़ोन पर Gemini Nano की दृष्टि तैयार नहीं। बाकी जानकारी टाइप करें।"); return@launch }
                     if (kind == "person") {
                         val (bmp, _) = personPhoto ?: return@launch
                         val seen = ArogyaLocalVision.readPhoto(lm, bmp, ArogyaPhotoText.Kind.PERSON)?.let { ArogyaPhotoText.people(it).firstOrNull() }
-                        if (seen == null) { onlineNote = tr("Gemma found no person's details on this photo. Check the document, or type the details.", "Gemma को इस फ़ोटो पर व्यक्ति की जानकारी नहीं मिली। दस्तावेज़ जाँचें, या जानकारी टाइप करें।"); return@launch }
+                        if (seen == null) { onlineNote = tr("Gemini Nano found no person's details on this photo. Check the document, or type the details.", "Gemini Nano को इस फ़ोटो पर व्यक्ति की जानकारी नहीं मिली। दस्तावेज़ जाँचें, या जानकारी टाइप करें।"); return@launch }
                         personFields = personFields + seen
                         personPreview = ArogyaPersonCsv.toBeneficiary(personFields)
                         personEngine = listOf(personEngine, ArogyaLocalVision.LABEL).filter { it.isNotBlank() }.joinToString(" · ")
                         personAgreed = false
-                        personMsg = tr("Read again by Gemma on this phone — an AI reading. Check every value.", "Gemma ने फ़ोन पर दोबारा पढ़ा — AI पाठ। हर मान जाँचें।")
+                        personMsg = tr("Read again by Gemini Nano on this phone — an AI reading. Check every value.", "Gemini Nano ने फ़ोन पर दोबारा पढ़ा — AI पाठ। हर मान जाँचें।")
                         ticks += ArogyaAiTick("add person from photo", "फ़ोटो से नया व्यक्ति", ArogyaLocalVision.LABEL, System.currentTimeMillis() - t0, false)
                     } else {
                         val got = (ai ?: error("AI is not ready")).readCardOnPhone()
-                        if (got == null) { onlineNote = tr("Gemma could not read more from this card.", "Gemma इस कार्ड से और नहीं पढ़ पाया।"); return@launch }
+                        if (got == null) { onlineNote = tr("Gemini Nano could not read more from this card.", "Gemini Nano इस कार्ड से और नहीं पढ़ पाया।"); return@launch }
                         card = got.first; cardModel = listOf(cardModel, got.second).filter { it.isNotBlank() }.joinToString(" · ")
                         cardChecked = got.first.fields.indices.filter { !got.first.fields[it].value.contains("not readable") }.toSet(); cardApplied = false
                         ticks += ArogyaAiTick("card text reading + extraction", "कार्ड पढ़ना", ArogyaLocalVision.LABEL, System.currentTimeMillis() - t0, false)
                     }
                     return@launch
                 }
-                val (net, key) = withContext(Dispatchers.IO) { MetaOnline.hasInternet(context) to runCatching { ArogyaCloud.textChoice(context).let { it.first != null && it.second.isNotBlank() } }.getOrDefault(false) }
+                val (net, key) = withContext(Dispatchers.IO) { MetaOnline.hasInternet(context) to (if (ArogyaFlags.googleHybrid) ArogyaFirebaseHybrid.isReady() else runCatching { ArogyaCloud.textChoice(context).let { it.first != null && it.second.isNotBlank() } }.getOrDefault(false)) }
                 if (!net || !key) { onlineNote = if (!net) tr("No internet on the phone. Connect to Wi-Fi or mobile data, then press again.", "फ़ोन पर इंटरनेट नहीं। Wi-Fi या मोबाइल डेटा जोड़कर फिर दबाएँ।")
-                    else tr("No Groq key saved. Add it in ✨ AI → Cloud settings (a Groq key, starting gsk_), then press again.", "Groq key सेव नहीं। ✨ AI → Cloud सेटिंग में Groq key डालें (gsk_ से शुरू), फिर दबाएँ।"); return@launch }
+                    else if (ArogyaFlags.googleHybrid) tr("Gemini (cloud) is not ready yet. Open ✨ AI → Setup, run the cloud test, then press again.", "Gemini (cloud) अभी तैयार नहीं। ✨ AI → Setup खोलें, क्लाउड जाँच चलाएँ, फिर दबाएँ।")
+                    else tr("No Groq key saved. Add it in ✨ AI → Cloud settings (a key starting gsk_), then press again.", "Groq key सेव नहीं। ✨ AI → Cloud सेटिंग में key डालें (gsk_ से शुरू), फिर दबाएँ।"); return@launch }
                 val t = System.currentTimeMillis()
                 when (kind) {
                     "person" -> {
                         val (bmp, ls) = personPhoto ?: return@launch
                         val seen = ArogyaPhotoVision.transcribe(context, bmp, ls, ArogyaPhotoText.Kind.PERSON)?.let { ArogyaPhotoText.people(it).firstOrNull() }
-                        if (seen == null) { onlineNote = tr("Qwen3 found no person's details on this photo. Check that it is the right document, or type the details.", "Qwen3 को इस फ़ोटो पर किसी व्यक्ति की जानकारी नहीं मिली। सही कागज़ है, जाँचें या जानकारी लिखें।"); return@launch }
+                        if (seen == null) { onlineNote = tr("Gemini (cloud) found no person's details on this photo. Check that it is the right document, or type the details.", "Gemini (cloud) को इस फ़ोटो पर किसी व्यक्ति की जानकारी नहीं मिली। सही कागज़ है, जाँचें या जानकारी लिखें।"); return@launch }
                         personFields = personFields + seen
                         personPreview = ArogyaPersonCsv.toBeneficiary(personFields)
                         personEngine = listOf(personEngine, ArogyaPhotoVision.LABEL).filter { it.isNotBlank() }.joinToString(" · ")
                         personAgreed = false
-                        personMsg = tr("Read again online by Qwen3. Aadhaar was blacked out on the phone before sending.", "Qwen3 ने ऑनलाइन दोबारा पढ़ा। भेजने से पहले आधार फ़ोन पर काला किया गया।")
+                        personMsg = tr("Read again online by Gemini (cloud). Aadhaar was blacked out on the phone before sending.", "Gemini (cloud) ने ऑनलाइन दोबारा पढ़ा। भेजने से पहले आधार फ़ोन पर काला किया गया।")
                         ticks += ArogyaAiTick("add person from photo (online)", "फ़ोटो से नया व्यक्ति (ऑनलाइन)", ArogyaPhotoVision.LABEL, System.currentTimeMillis() - t, true)
                     }
                     "med" -> {
                         val bmp = medPhoto ?: return@launch
                         val text = ArogyaPhotoVision.transcribe(context, bmp, emptyList(), ArogyaPhotoText.Kind.MEDICINE)
-                        if (text == null) { onlineNote = tr("Qwen3 could not read this label. Enter it on the stock screen.", "Qwen3 लेबल नहीं पढ़ पाया। स्टॉक स्क्रीन पर लिखें।"); return@launch }
+                        if (text == null) { onlineNote = tr("Gemini (cloud) could not read this label. Enter it on the stock screen.", "Gemini (cloud) लेबल नहीं पढ़ पाया। स्टॉक स्क्रीन पर लिखें।"); return@launch }
                         val (res, eng0, _) = withContext(Dispatchers.IO) { (ai ?: error("AI is not ready")).scanMedicine(text) }
                 // 11 Nov 2026 (AN): a photo of something else (no batch, expiry or quantity, and no known medicine name) gives a
                 // clear message instead of a form with the photo's first line as the medicine name.
@@ -784,9 +785,9 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                     }
                     "card" -> {
                         // 8 Nov 2026: card photos never leave the phone (privacy, by design) – say so instead of
-                        // "Qwen3 could not read more", which looked like a failure.
+                        // "Gemini (cloud) could not read more", which looked like a failure.
                         val got = (ai ?: error("AI is not ready")).readCardOnline()
-                        if (got == null) { onlineNote = tr("Card photos stay on this phone for privacy — they are never sent online. Gemma on the phone reads them.", "कार्ड की फ़ोटो गोपनीयता के लिए फ़ोन पर ही रहती है — ऑनलाइन नहीं भेजी जाती। फ़ोन पर Gemma उसे पढ़ता है।"); return@launch }
+                        if (got == null) { onlineNote = tr("Card photos stay on this phone for privacy — they are never sent online. Gemini Nano on the phone reads them.", "कार्ड की फ़ोटो गोपनीयता के लिए फ़ोन पर ही रहती है — ऑनलाइन नहीं भेजी जाती। फ़ोन पर Gemini Nano उसे पढ़ता है।"); return@launch }
                         card = got.first; cardModel = listOf(cardModel, got.second).filter { it.isNotBlank() }.joinToString(" · ")
                         cardChecked = got.first.fields.indices.filter { !got.first.fields[it].value.contains("not readable") }.toSet(); cardApplied = false
                         ticks += ArogyaAiTick("card reading (online)", "कार्ड पढ़ना (ऑनलाइन)", ArogyaPhotoVision.LABEL, System.currentTimeMillis() - t, true)
@@ -827,7 +828,7 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                         medPhoto = bmp; onlineNote = ""
                         // Online (Cloud first, or the phone's reading is incomplete): Qwen reads the label like a person.
                         val seen = if (ArogyaPhotoVision.wanted(context, phoneScan.name.isNotBlank() && phoneScan.batch.isNotBlank() && phoneScan.expiry.isNotBlank())) {
-                            status = tr("Qwen3 is reading the label…", "Qwen3 लेबल पढ़ रहा है…")
+                            status = tr("Gemini (cloud) is reading the label…", "Gemini (cloud) लेबल पढ़ रहा है…")
                             ArogyaPhotoVision.transcribe(context, bmp, emptyList(), ArogyaPhotoText.Kind.MEDICINE) } else null
                         val text = seen ?: ocr
                         if (text.isBlank()) error(tr("No readable text on this photo", "फ़ोटो में पढ़ने लायक अक्षर नहीं मिले"))
@@ -879,13 +880,13 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                         Log.i("ArogyaDemo", "AROGYA_PERSON_OCR lines=${lines.size} ocr_chars=${ocr.length} rows=" + ArogyaTableOcr.rows(lines).joinToString("|") { r -> r.size.toString() } +
                             " headerless=${ArogyaTableOcr.headerlessRow(lines)?.keys?.joinToString(",") ?: "none"}")
                         // No name found: never a dead end. The review opens with what was captured, the missing details
-                        // listed, and the "Read online with Qwen" button; Sunita can also type them.
+                        // listed, and the "Read online with Gemini" button; Sunita can also type them.
                         val coreFound = ArogyaTableOcr.CORE.count { !fields[it].isNullOrBlank() }
                         personMsg = if (coreFound == 0) tr("⚠ This does not look like a registration slip, register page or card: no name, age, mobile, house, village or LMP was found. Check that it is the right document, then take the photo again.",
                             "⚠ यह पंजीकरण पर्ची, रजिस्टर या कार्ड नहीं लगता: नाम, उम्र, मोबाइल, मकान, गाँव या LMP नहीं मिला। सही कागज़ है, जाँचें और फिर से फ़ोटो लें।")
-                            else if (fields["name"].isNullOrBlank()) tr("The phone could not read the name on this photo. Press \"Read again with Gemma\" below, or type the details.",
+                            else if (fields["name"].isNullOrBlank()) tr("The phone could not read the name on this photo. Press \"Read again with Gemini Nano\" below, or type the details.",
                             "फ़ोन इस फ़ोटो पर नाम नहीं पढ़ पाया। नीचे \"ऑनलाइन पढ़ें\" दबाएँ, या जानकारी लिखें।") else listOfNotNull(
-                            tr("Photo read by Qwen3 online. Aadhaar was blacked out on the phone before sending.", "फ़ोटो Qwen3 ने ऑनलाइन पढ़ी। भेजने से पहले आधार फ़ोन पर ही काला किया गया।").takeIf { seen != null },
+                            tr("Photo read by Gemini (cloud) online. Aadhaar was blacked out on the phone before sending.", "फ़ोटो Gemini (cloud) ने ऑनलाइन पढ़ी। भेजने से पहले आधार फ़ोन पर ही काला किया गया।").takeIf { seen != null },
                             tr("Aadhaar number read on the phone — saved encrypted, shown masked.", "आधार नंबर फ़ोन पर पढ़ा — सुरक्षित सेव, छिपाकर दिखाया।").takeIf { !fields["aadhaar"].isNullOrBlank() }).joinToString(" ")
                         // Her corrections made while the AI was reading are kept.
                         if (personPreview == firstPreview) personPreview = ArogyaPersonCsv.toBeneficiary(fields)
@@ -904,12 +905,12 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                         if (true) { // SAM 3.1 (online) retired: Gemma estimates on the phone; Sunita's taps are the count.
                             val lm = ai?.localModel()
                             if (ArogyaLocalVision.ready(lm)) {
-                                status = tr("Gemma is looking at the shelf…", "Gemma शेल्फ़ देख रहा है…")
+                                status = tr("Gemini Nano is looking at the shelf…", "Gemini Nano शेल्फ़ देख रहा है…")
                                 val t = System.currentTimeMillis()
                                 val est = ArogyaLocalVision.estimateCount(lm, bmp, ArogyaKitPhrases.phrase("ORS"))
-                                samMsg = if (est != null) tr("Gemma estimates about $est ORS sachets. Sunita taps each one — her taps are the count.",
-                                    "Gemma का अनुमान लगभग $est ORS पैकेट। सुनीता हर एक दबाती हैं — उनकी गिनती ही मानी जाती है।")
-                                    else tr("Gemma could not estimate — count by tapping.", "Gemma अनुमान नहीं लगा पाया — दबाकर गिनें।")
+                                samMsg = if (est != null) tr("Gemini Nano estimates about $est ORS sachets. Sunita taps each one — her taps are the count.",
+                                    "Gemini Nano का अनुमान लगभग $est ORS पैकेट। सुनीता हर एक दबाती हैं — उनकी गिनती ही मानी जाती है।")
+                                    else tr("Gemini Nano could not estimate — count by tapping.", "Gemini Nano अनुमान नहीं लगा पाया — दबाकर गिनें।")
                                 ticks += ArogyaAiTick("kit count estimate", "किट गिनती अनुमान", ArogyaLocalVision.LABEL, System.currentTimeMillis() - t, false)
                             } else samMsg = tr("Count by tapping each sachet in the photo.", "फ़ोटो में हर पैकेट दबाकर गिनें।")
                         } else {
@@ -974,7 +975,7 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                         FilterChip(selected = !cloudMode, onClick = { ArogyaCloud.setCloudFirst(context, false); cloudMode = false },
                             label = { Text(tr("📱 Phone (offline)", "📱 फ़ोन (ऑफ़लाइन)")) })
                         FilterChip(selected = cloudMode, onClick = { ArogyaCloud.setCloudFirst(context, true); cloudMode = true },
-                            label = { Text(tr("☁ Cloud (Groq)", "☁ क्लाउड (Groq)")) })
+                            label = { Text(tr("☁ Cloud (Gemini)", "☁ क्लाउड (Gemini)")) })
                     }
                     Text((if (online) tr("Internet: on", "इंटरनेट: चालू") else tr("Internet: off — cloud steps fall back to the phone", "इंटरनेट: बंद — क्लाउड चरण फ़ोन पर चलेंगे")) +
                         "  ·  " + tr("Voices: ", "आवाज़: ") + (if (hiVoice) "हिन्दी ✓" else "हिन्दी ✗") + " " + (if (enVoice) "English ✓" else "English ✗"),
@@ -1033,8 +1034,8 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                     Text("✓ " + tr("Demo complete", "डेमो पूरा"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary)
                     Text(tr("Thank you", "धन्यवाद"), style = MaterialTheme.typography.titleMedium)
-                    Text(tr("${ticks.size} AI steps ran live: ${phoneTicks.size} on this phone, ${cloudTicks.size} online (Groq).",
-                        "${ticks.size} AI चरण लाइव चले: ${phoneTicks.size} इसी फ़ोन पर, ${cloudTicks.size} ऑनलाइन (Groq)।"))
+                    Text(tr("${ticks.size} AI steps ran live: ${phoneTicks.size} on this phone, ${cloudTicks.size} online (Gemini).",
+                        "${ticks.size} AI चरण लाइव चले: ${phoneTicks.size} इसी फ़ोन पर, ${cloudTicks.size} ऑनलाइन (Gemini)।"))
                     Spacer(Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedButton(onClick = { go(n - 1) }) { Text(tr("◀ Back", "◀ पीछे")) }

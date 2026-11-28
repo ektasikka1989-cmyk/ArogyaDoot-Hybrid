@@ -21,12 +21,15 @@ import java.io.ByteArrayOutputStream
  */
 object ArogyaPhotoVision {
     private const val TAG = "ArogyaDemo"
-    const val LABEL = "Qwen3.8 27B (Groq, online): read the photo"
+    private const val GROQ_LABEL = "Qwen3.8 27B (Groq, online): read the photo"
+    /** Competition build: medicine-label photos are read online by Gemini through Firebase AI Logic. */
+    val LABEL: String get() = if (ArogyaFlags.googleHybrid) "Gemini ${BuildConfig.GEMINI_CLOUD_MODEL} via Firebase (online): read the photo" else GROQ_LABEL
 
     // ── Android side ──
 
     /** Whether to send this photo: Cloud first + a usable cloud text endpoint (signal + key). */
     suspend fun wanted(context: Context, phoneReadingGood: Boolean): Boolean = withContext(Dispatchers.IO) {
+        if (ArogyaFlags.googleHybrid) return@withContext ArogyaCloud.cloudFirst(context) && ArogyaFirebaseHybrid.isReady() && MetaOnline.hasInternet(context)
         ArogyaCloud.cloudFirst(context) && runCatching { ArogyaCloud.textChoice(context).let { it.first != null && it.second.isNotBlank() } }.getOrDefault(false)
     }
 
@@ -55,6 +58,16 @@ object ArogyaPhotoVision {
         val scale = 1600f / maxOf(safe.width, safe.height)
         val small = if (scale < 1f) Bitmap.createScaledBitmap(safe, (safe.width * scale).toInt(), (safe.height * scale).toInt(), true) else safe
         val jpeg = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+        if (ArogyaFlags.googleHybrid) {
+            if (!ArogyaFirebaseHybrid.isReady()) return@withContext null
+            val raw = kotlinx.coroutines.withTimeoutOrNull(ArogyaVisitAi.HYBRID_CLOUD_DEADLINE_MS) {
+                runCatching { ArogyaFirebaseHybrid.generateImage(ArogyaPhotoText.SYSTEM + "\n\n" + ArogyaPhotoText.prompt(kind), small,
+                    ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, ArogyaVisitAi.HYBRID_MIN_TOKENS).text }.getOrNull()
+            }
+            val text = ArogyaPhotoText.clean(raw)
+            Log.i(TAG, "AROGYA_PHOTO_VISION kind=$kind engine=gemini ok=${text != null} chars=${text?.length ?: 0} ms=${System.currentTimeMillis() - t}")
+            return@withContext text
+        }
         val (ep, key) = ArogyaCloud.textChoice(context)
         if (ep == null || key.isBlank()) return@withContext null
         val imageUrl = "data:image/jpeg;base64," + android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)

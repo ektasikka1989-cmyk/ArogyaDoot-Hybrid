@@ -184,7 +184,10 @@ object ArogyaPersonCsv {
             village = row["village"].orEmpty().trim().take(80),
             phone = row["phone"].orEmpty().filter { it.isDigit() || it == '+' }.take(15),
             household = row["household"].orEmpty().trim().take(60),
-            age = row["age"].orEmpty().filter { it.isDigit() }.take(3),
+            // 28 Nov 2026 (demo photo showed age 239): the age cell had picked up the next value ("23 9000000301") and
+            // the first three digits of everything were taken. Now: the first number standing on its own that is a
+            // plausible age; otherwise empty, so the review lists Age as missing and the ASHA types it.
+            age = Regex("(?<!\\d)(\\d{1,3})(?!\\d)").findAll(row["age"].orEmpty()).map { it.value }.firstOrNull { it.toInt() in 0..110 }.orEmpty(),
             sex = sex, category = cat,
             dob = row["dob"]?.let { parseDate(it) }.orEmpty(),
             lmp = row["lmp"]?.let { parseDate(it) }.orEmpty(),
@@ -296,12 +299,17 @@ $ocr"""
     fun ground(fields: Map<String, String>, source: String): Map<String, String> {
         val words = norm(source).split(" ").filter { it.isNotBlank() }.toSet()
         val numbers = Regex("""\d(?:[ \-/.]?\d)*""").findAll(source).map { m -> m.value.filter { it.isDigit() } }.toSet()
-        return fields.filterValues { v ->
+        return fields.filter { (key, v) ->
             val n = norm(v)
-            if (n.isEmpty()) false
+            // 28 Nov 2026 (demo photo: "Ramesh Yadav 23" then "9000000301" came back as age 239): an age must be a
+            // plausible age, and a short number (an age, a house number) must stand on its own in the photo's text,
+            // not be glued from the end of one value and the start of the next.
+            val vd = v.filter { it.isDigit() }
+            if (key == "age" && (vd.isEmpty() || vd.length > 3 || vd.toInt() !in 0..110)) false
+            else if (n.isEmpty()) false
             else if (v.any { it.isDigit() }) {
-                val vd = v.filter { it.isDigit() }
-                vd in numbers || (vd.length >= 6 && numbers.any { it.contains(vd) })
+                if (vd.length <= 4) Regex("(?<![\\d])" + Regex.escape(vd) + "(?![\\d])").containsMatchIn(source)
+                else vd in numbers || (vd.length >= 6 && numbers.any { it.contains(vd) })
             } else {
                 n.split(" ").filter { it.isNotBlank() }.all { it in words }
             }

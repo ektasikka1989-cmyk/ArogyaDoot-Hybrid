@@ -129,11 +129,14 @@ object ArogyaSetupPlan {
     }
 
     /** Home banner text while setup is not complete, e.g. "Setup 2 of 3 done · Groq key not added". */
-    fun bannerLine(s: Status, hindi: Boolean): String {
+    fun bannerLine(s: Status, hindi: Boolean, hybrid: Boolean = ArogyaFlags.googleHybrid): String {
+        // BuildHybridAI build: step 1 = Gemini Nano ready on this phone, step 3 = cloud Gemini (Firebase) ready.
         val missing = listOfNotNull(
-            (if (hindi) "ऑफ़लाइन AI मॉडल नहीं" else "offline AI models not installed").takeIf { !s.models },
+            (if (hybrid) { if (hindi) "Gemini Nano अभी तैयार नहीं" else "Gemini Nano not ready on this phone" }
+             else if (hindi) "ऑफ़लाइन AI मॉडल नहीं" else "offline AI models not installed").takeIf { !s.models },
             (if (hindi) "गाइड नहीं" else "health guide not installed").takeIf { !s.guide },
-            (if (hindi) "Groq key नहीं" else "Groq key not added").takeIf { !s.key })
+            (if (hybrid) { if (hindi) "क्लाउड Gemini (Firebase) तैयार नहीं" else "cloud Gemini (Firebase) not ready" }
+             else if (hindi) "Groq key नहीं" else "Groq key not added").takeIf { !s.key })
         return (if (hindi) "सेटअप ${s.doneCount} / 3 पूरा" else "Setup ${s.doneCount} of 3 done") + " · " + missing.joinToString(", ")
     }
 
@@ -157,6 +160,17 @@ object ArogyaSetupPlan {
                 "📴 ऑफ़लाइन: गाइड का अपना पाठ, वॉइस नोट (Whisper), रजिस्टर, शेड्यूल और खतरे की जाँच। ऑफ़लाइन AI जवाब के लिए मॉडल चाहिए (कदम 1)।")
             else -> t("📴 Offline: registers, visit forms, schedules and danger checks (fixed government rules). AI needs step 1 or step 3.",
                 "📴 ऑफ़लाइन: रजिस्टर, विज़िट फ़ॉर्म, शेड्यूल और खतरे की जाँच (सरकारी नियम)। AI के लिए कदम 1 या 3 चाहिए।")
+        }
+        if (ArogyaFlags.googleHybrid) {
+            // BuildHybridAI build: Gemini Nano on the phone, cloud Gemini through Firebase AI Logic (no key).
+            val off = offline.replace("Gemma 3n", "Gemini Nano")
+            val on = if (s.key) t("☁ Online: cloud Gemini through Firebase for longer answers and medicine-label photos. With no signal Gemini Nano on the phone takes over automatically.",
+                "☁ ऑनलाइन: Firebase से क्लाउड Gemini — लंबे जवाब और दवा-लेबल फ़ोटो। सिग्नल न हो तो फ़ोन पर Gemini Nano अपने आप काम संभालता है।")
+                else t("☁ Cloud Gemini is not ready yet: answers come from Gemini Nano on this phone and the guide.",
+                "☁ क्लाउड Gemini अभी तैयार नहीं: जवाब इसी फ़ोन पर Gemini Nano और गाइड से।")
+            val tip0 = if (s.complete) "" else t("You can finish the remaining steps any time from the yellow strip on Home or More → Setup.",
+                "बाकी कदम कभी भी होम की पीली पट्टी या More → Setup से पूरे करें।")
+            return Summary(headline, off, on, tip0)
         }
         val online = if (s.key) t("☁ Online: better answers from Qwen3 on Groq, plus photo reading. With no signal the phone takes over automatically.",
             "☁ ऑनलाइन: Groq पर Qwen3 से बेहतर जवाब और फ़ोटो पढ़ना। सिग्नल न हो तो फ़ोन अपने आप काम संभालता है।")

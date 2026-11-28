@@ -23,11 +23,24 @@ import org.json.JSONObject
 data class FieldSpec(val id: String, val label: String, val hi: String, val type: QType, val unit: String = "", val section: String = "",
                      val dangerIf: String = "", val hint: String = "", val onlyFromColumn: Int = 0, val choices: List<String> = emptyList(),
                      /** Non-empty = the row applies only to these columns (MCP card × cells render for the rest). */
-                     val onlyColumns: Set<Int> = emptySet())
+                     val onlyColumns: Set<Int> = emptySet(),
+                     /** 28 Nov 2026: a TEXT field with a fixed written form (e.g. blood group "B+"): returns that form, or null. */
+                     val format: ((String) -> String?)? = null)
 data class FormSpec(val id: String, val title: String, val hi: String, val source: String, val columns: List<String>, val fields: List<FieldSpec>, val note: String = "")
 data class FilledValue(val value: String, val evidence: String, val source: String)   // source: ai | rule | asha
 data class FormEntry(val id: String = java.util.UUID.randomUUID().toString(), val beneficiaryId: String = "", val formId: String = "", val column: Int = 0,
                      val date: String = LocalDate.now().toString(), val values: Map<String, String> = emptyMap(), val sources: Map<String, String> = emptyMap())
+
+/**
+ * 28 Nov 2026 (demo voice note: speech-to-text heard "blood group" as "LUD Group B positive" and the whole phrase was
+ * filled in): the blood group is written the way the card writes it, "B+", from "B positive", "B +ve", "O neg" and so on.
+ * Nothing that is not a blood group is filled in (null): the ASHA then types it.
+ */
+fun bloodGroup(raw: String): String? {
+    val m = Regex("(?i)(?<![\\p{L}])(AB|A|B|O)\\s*(\\+\\s*ve|-\\s*ve|\\+|-|−|positive|negative|pos|neg|पॉज़िटिव|पॉजिटिव|नेगेटिव)(?![\\p{L}])").find(raw) ?: return null
+    val sign = m.groupValues[2].lowercase().let { if (it.startsWith("+") || it.startsWith("pos") || it.startsWith("पॉ")) "+" else "-" }
+    return m.groupValues[1].uppercase() + sign
+}
 
 object ArogyaOfficialForms {
     private fun yn(id: String, en: String, hi: String, sec: String, danger: String = "", hint: String = "", onlyColumns: Set<Int> = emptySet()) =
@@ -139,7 +152,7 @@ object ArogyaOfficialForms {
             yn("usg", "Ultrasonography (Y/N)", "अल्ट्रासाउंड (हाँ/नहीं)", "Essential investigations"),
             FieldSpec("gdm", "Gestational Diabetes Mellitus", "गर्भावस्था की शुगर (GDM)", QType.TEXT, section = "Essential investigations"),
             // Blood Group & Rh.
-            FieldSpec("blood_group", "Blood Group & Rh Typing", "ब्लड ग्रुप और Rh", QType.TEXT, section = "Blood Group & Rh"),
+            FieldSpec("blood_group", "Blood Group & Rh Typing", "ब्लड ग्रुप और Rh", QType.TEXT, section = "Blood Group & Rh", format = ::bloodGroup),
             FieldSpec("bg_date", "Blood Group & Rh Date", "ब्लड ग्रुप जाँच की तारीख", QType.TEXT, section = "Blood Group & Rh"),
             // Optional investigations (value + date).
             FieldSpec("tsh", "Thyroid-Stimulating Hormone", "थायरॉइड (TSH)", QType.TEXT, section = "Optional investigations", hint = "Value + date"),
@@ -492,7 +505,7 @@ object ArogyaOfficialForms {
                 }
             }
             QType.CHOICE -> f.choices.firstOrNull { c -> v.contains(c, true) || c.contains(v, true) && v.length >= 3 }
-            QType.TEXT -> v.take(120).ifBlank { null }
+            QType.TEXT -> if (f.format != null) f.format.invoke(v) else v.take(120).ifBlank { null }
         }
     }
 

@@ -72,16 +72,20 @@ fun ArogyaAiPage(hindi: Boolean, ai: ArogyaVisitAi?, onOpenLibrary: () -> Unit, 
     // Everything read live: the one setting, signal, loaded phone model, endpoint, keys.
     val cloudFirst = remember(refresh) { ArogyaCloud.cloudFirst(context) }
     val online = remember(refresh) { ArogyaCloud.online(context) }
-    val groqKey = remember(refresh) { ArogyaCloud.groqKey(context).isNotBlank() }
+    val groqKey = remember(refresh) { if (ArogyaFlags.googleHybrid) ArogyaFirebaseHybrid.isReady() else ArogyaCloud.groqKey(context).isNotBlank() }
     val togetherKey = remember(refresh) { ArogyaCloud.togetherKey(context).isNotBlank() }
     val ep = remember(refresh) { ArogyaCloud.textEndpoint(context) }
-    val (llama, llamaReady) = remember(refresh) { ai?.modelInfo() ?: ("" to false) }
+    var nano by remember { mutableStateOf(ArogyaFirebaseHybrid.lastNanoStatus) }
+    if (ArogyaFlags.googleHybrid) LaunchedEffect(refresh) { nano = ArogyaFirebaseHybrid.nanoStatus() }
+    val (llama, llamaReady) = if (ArogyaFlags.googleHybrid) "Gemini Nano" to (nano == "AVAILABLE")
+        else remember(refresh) { ai?.modelInfo() ?: ("" to false) }
     val cloudText = when {
+        ArogyaFlags.googleHybrid -> "Gemini ${BuildConfig.GEMINI_CLOUD_MODEL} (cloud)"
         ep == null -> ""
         ep.keyFor == "together" && !togetherKey -> ""
         else -> ep.label
     }
-    val cloudTextKey = cloudText.isNotBlank() && (ep?.let { ArogyaCloud.keyFor(context, it).isNotBlank() } == true)
+    val cloudTextKey = if (ArogyaFlags.googleHybrid) ArogyaFirebaseHybrid.isReady() else cloudText.isNotBlank() && (ep?.let { ArogyaCloud.keyFor(context, it).isNotBlank() } == true)
     val visionOk = remember(refresh) { ai?.visionOk() ?: false }
     val status = AiTableStatus(cloudFirst, online, llama, llamaReady, cloudText, cloudTextKey, groqKey, visionOk)
     val rows = remember(status, hindi) { ArogyaAiTable.rows(status, hindi) }
@@ -98,7 +102,7 @@ fun ArogyaAiPage(hindi: Boolean, ai: ArogyaVisitAi?, onOpenLibrary: () -> Unit, 
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssistChip(onClick = {}, label = { Text(if (cloudFirst) "☁ Cloud first" else "📱 Local first") })
                 AssistChip(onClick = {}, label = { Text(if (online) tr("✓ Online", "✓ ऑनलाइन") else tr("✗ Offline", "✗ ऑफ़लाइन")) })
-                AssistChip(onClick = {}, label = { Text(if (groqKey) tr("Groq key ✓", "Groq key ✓") else tr("Groq key —", "Groq key —")) })
+                AssistChip(onClick = {}, label = { Text(if (groqKey) tr("Gemini via Firebase ✓", "Gemini via Firebase ✓") else tr("Gemini via Firebase —", "Gemini via Firebase —")) })
                 AssistChip(onClick = {}, label = { Text(guideLabel) })
             }
             if (portrait) rows.forEach { r -> AiRowCard(r, hindi) } else AiTableGrid(rows, hindi)
@@ -942,9 +946,9 @@ private fun McpCardDialog(hindi: Boolean, b: Beneficiary, data: RegistryData, vi
                 if (gaps.isNotEmpty()) Text(tr("Given at the same visit, date not read: ", "उसी दिन दिया, तारीख़ नहीं पढ़ी: ") + gaps.joinToString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 OutlinedButton(enabled = !rereadBusy, onClick = { rereadBusy = true; scope.launch {
                     try { ai.readCardOnPhone()?.let { (r2, by) -> reading = r2; readModel = by; picked = r2.fields.indices.toSet() }
-                        ?: Toast.makeText(context, tr("Gemma could not read more from this card.", "Gemma इस कार्ड से और नहीं पढ़ पाया।"), Toast.LENGTH_SHORT).show() }
+                        ?: Toast.makeText(context, tr("Gemini Nano could not read more from this card.", "Gemini Nano इस कार्ड से और नहीं पढ़ पाया।"), Toast.LENGTH_SHORT).show() }
                     catch (e: CancellationException) { throw e } catch (e: Exception) { Toast.makeText(context, e.message ?: "", Toast.LENGTH_SHORT).show() }
-                    finally { rereadBusy = false } } }) { Text(if (rereadBusy) tr("Gemma is reading…", "Gemma पढ़ रहा है…") else tr("📱 Read again with Gemma (on this phone)", "📱 Gemma से दोबारा पढ़ें (फ़ोन पर)")) }
+                    finally { rereadBusy = false } } }) { Text(if (rereadBusy) tr("Gemini Nano is reading…", "Gemini Nano पढ़ रहा है…") else tr("📱 Read again with Gemini Nano (on this phone)", "📱 Gemini Nano से दोबारा पढ़ें (फ़ोन पर)")) }
             }
         }
     }, confirmButton = { if (r.fields.isNotEmpty()) Button(onClick = {

@@ -236,7 +236,7 @@ fun AROverlay() {
                 .padding(top = 16.dp, start = 16.dp, end = 16.dp)
         ) {
             Text(
-                text = "Gemma 3n E2B offline vision + OCR - AR READY",
+                text = "Gemini Nano offline vision + OCR - AR READY",
                 color = Color(0xFF00E676),
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
@@ -509,22 +509,22 @@ fun SettingsDialog(
                     val failed = !modelLoaded && (modelStatusText.contains("fail", true) || modelStatusText.contains("error", true) || modelStatusText.contains("✗"))
                     val modelName = modelFileManager?.gemmaModelFile()?.name?.let(::gemmaDisplayName).orEmpty()
                     val busy = !modelLoaded && listOf("Copying", "Loading", "Reloading").any { modelStatusText.startsWith(it) }
-                    SettingsCard(tr("Offline AI", "ऑफ़लाइन AI"), tr("The Gemma model on this phone answers questions and reads photos. Works without internet.", "इस फ़ोन पर Gemma मॉडल सवालों के जवाब देता है और फ़ोटो पढ़ता है। बिना इंटरनेट चलता है।")) {
+                    SettingsCard(tr("Offline AI", "ऑफ़लाइन AI"), tr("The Gemini Nano model on this phone answers questions and reads photos. Works without internet.", "इस फ़ोन पर Gemini Nano मॉडल सवालों के जवाब देता है और फ़ोटो पढ़ता है। बिना इंटरनेट चलता है।")) {
                         SettingsStatus(
                             when {
                                 modelLoaded -> (modelName.ifBlank { tr("Phone model", "फ़ोन मॉडल") }) + tr(" ready", " तैयार") +
                                     (modelFileManager?.gemmaModelFile()?.name?.removePrefix("GEMMA_E2B_")?.let { " · $it" } ?: "")
                                 busy -> modelStatusText
-                                gemmaDisconnected -> tr("Gemma is switched off (see More)", "Gemma बंद है (और देखें)")
+                                gemmaDisconnected -> tr("Gemini Nano is switched off (see More)", "Gemini Nano बंद है (और देखें)")
                                 failed -> modelStatusText.removePrefix("Local model failed: ").removePrefix("✗ ").take(160)
                                 gemmaInstalled -> modelStatusText.ifBlank { "Loading ${modelName.ifBlank { "Gemma" }}…" }
-                                else -> tr("Not installed — install the Gemma 3n model in Setup", "इंस्टॉल नहीं — सेटअप में Gemma 3n मॉडल इंस्टॉल करें")
+                                else -> tr("Not installed — install the Gemini Nano model in Setup", "इंस्टॉल नहीं — सेटअप में Gemini Nano मॉडल इंस्टॉल करें")
                             },
                             ok = modelLoaded, warn = (gemmaInstalled || busy) && !failed && !gemmaDisconnected
                         )
                         SettingsMore(tr("More", "और")) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(tr("Use Gemma on this phone", "इस फ़ोन पर Gemma इस्तेमाल करें"), color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                Text(tr("Use Gemini Nano on this phone", "इस फ़ोन पर Gemini Nano इस्तेमाल करें"), color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
                                 Switch(checked = !gemmaDisconnected, onCheckedChange = { on ->
                                     modelFileManager?.setGemmaDisconnected(!on)
                                     onPhoneEngineChanged?.invoke()
@@ -566,7 +566,11 @@ fun SettingsDialog(
                     }
 
                     // ── 3. Online AI ──
-                    SettingsCard(tr("Online AI (optional)", "ऑनलाइन AI (वैकल्पिक)"), tr("Groq · Qwen3.8 27B. Needs your Groq API key (gsk_…). The key is stored encrypted on this phone. Phone and Aadhaar numbers are removed from text before it is sent; photos are sent only if you allow it below.", "Groq · Qwen3.8 27B। आपकी Groq API key (gsk_…) चाहिए। key इस फ़ोन पर एन्क्रिप्ट करके रखी जाती है। भेजने से पहले टेक्स्ट से फ़ोन और आधार नंबर हटाए जाते हैं; फ़ोटो तभी भेजी जाती हैं जब आप नीचे अनुमति दें।")) {
+                    if (ArogyaFlags.googleHybrid) SettingsCard(tr("Online AI (optional)", "ऑनलाइन AI (वैकल्पिक)"), tr("Gemini in the cloud through Firebase AI Logic — no key to enter. Phone and Aadhaar numbers are removed from text before it is sent; photos are sent only if you allow it below.", "Firebase AI Logic से क्लाउड में Gemini — कोई key नहीं डालनी। भेजने से पहले टेक्स्ट से फ़ोन और आधार नंबर हटाए जाते हैं; फ़ोटो तभी भेजी जाती हैं जब आप नीचे अनुमति दें।")) {
+                        SettingsStatus(groqStatusText, ok = groqKeyConfigured && groqStatusText.contains("Connected", true), warn = groqKeyConfigured)
+                        OutlinedButton(onClick = { onTestGroq?.invoke() }, enabled = groqKeyConfigured, modifier = Modifier.fillMaxWidth()) { Text(tr("Test Gemini (cloud)", "Gemini (क्लाउड) जाँचें")) }
+                    } else
+                    SettingsCard(tr("Online AI (optional)", "ऑनलाइन AI (वैकल्पिक)"), tr("Groq · Qwen3.8 27B (cloud). Needs your Groq API key (gsk_…). The key is stored encrypted on this phone. Phone and Aadhaar numbers are removed from text before it is sent; photos are sent only if you allow it below.", "Groq · Qwen3.8 27B (cloud)। आपकी Groq API key (gsk_…) चाहिए। key इस फ़ोन पर एन्क्रिप्ट करके रखी जाती है। भेजने से पहले टेक्स्ट से फ़ोन और आधार नंबर हटाए जाते हैं; फ़ोटो तभी भेजी जाती हैं जब आप नीचे अनुमति दें।")) {
                         SettingsStatus(groqStatusText, ok = groqKeyConfigured && groqStatusText.contains("Connected", true), warn = groqKeyConfigured)
                         OutlinedTextField(
                             value = groqKeyInput,
@@ -585,24 +589,25 @@ fun SettingsDialog(
                         if (groqKeyConfigured) TextButton(onClick = { groqKeyInput = ""; onClearGroqKey?.invoke() }) {
                             Text(tr("Remove saved key", "सेव की गई key हटाएँ"), color = Color(0xFFFF8A80), fontSize = 12.sp)
                         }
+                    
                     }
 
                     // ── 4. How answers are chosen ──
                     SettingsCard(tr("How answers are chosen", "जवाब कैसे चुने जाते हैं")) {
                         SettingsSwitchRow(
                             tr("Prefer online answers", "ऑनलाइन जवाब पहले"),
-                            if (answerPolicy == AnswerPolicy.CLOUD_FIRST) tr("On: Groq answers when there is internet and a key; the phone takes over otherwise.", "चालू: इंटरनेट और key हो तो Groq जवाब देता है; नहीं तो फ़ोन।")
-                            else tr("Off: Gemma on this phone answers; online is used only when needed or asked.", "बंद: इस फ़ोन पर Gemma जवाब देता है; ऑनलाइन तभी जब ज़रूरत हो या आप कहें।"),
+                            if (answerPolicy == AnswerPolicy.CLOUD_FIRST) tr("On: Gemini answers when there is internet and a key; the phone takes over otherwise.", "चालू: इंटरनेट और key हो तो Gemini जवाब देता है; नहीं तो फ़ोन।")
+                            else tr("Off: Gemini Nano on this phone answers; online is used only when needed or asked.", "बंद: इस फ़ोन पर Gemini Nano जवाब देता है; ऑनलाइन तभी जब ज़रूरत हो या आप कहें।"),
                             checked = answerPolicy == AnswerPolicy.CLOUD_FIRST
                         ) { on -> onAnswerPolicyChanged?.invoke(if (on) AnswerPolicy.CLOUD_FIRST else AnswerPolicy.LOCAL_FIRST) }
                         SettingsSwitchRow(
                             tr("Online backup for guide answers", "गाइड जवाबों के लिए ऑनलाइन बैकअप"),
-                            tr("If the phone's answer fails its checks, Groq answers from the same guide passages (those passages are sent online).", "अगर फ़ोन का जवाब जाँच में ठीक न निकले, तो Groq उन्हीं गाइड अंशों से जवाब देता है (वे अंश ऑनलाइन भेजे जाते हैं)।"),
+                            tr("If the phone's answer fails its checks, Gemini answers from the same guide passages (those passages are sent online).", "अगर फ़ोन का जवाब जाँच में ठीक न निकले, तो Gemini उन्हीं गाइड अंशों से जवाब देता है (वे अंश ऑनलाइन भेजे जाते हैं)।"),
                             checked = onlineBackup
                         ) { on -> onOnlineBackupChanged?.invoke(on) }
                         SettingsSwitchRow(
                             tr("Send photos online", "फ़ोटो ऑनलाइन भेजें"),
-                            tr("Off: photos attached to a question are read only on this phone. On: they may be sent to Groq when the phone cannot read them. Card, register and patient photos are never sent.", "बंद: सवाल के साथ लगी फ़ोटो सिर्फ़ इस फ़ोन पर पढ़ी जाती हैं। चालू: फ़ोन न पढ़ पाए तो Groq को भेजी जा सकती हैं। कार्ड, रजिस्टर और मरीज़ की फ़ोटो कभी नहीं भेजी जातीं।"),
+                            tr("Off: photos attached to a question are read only on this phone. On: they may be sent to Gemini when the phone cannot read them. Card, register and patient photos are never sent.", "बंद: सवाल के साथ लगी फ़ोटो सिर्फ़ इस फ़ोन पर पढ़ी जाती हैं। चालू: फ़ोन न पढ़ पाए तो Gemini को भेजी जा सकती हैं। कार्ड, रजिस्टर और मरीज़ की फ़ोटो कभी नहीं भेजी जातीं।"),
                             checked = photosOnline
                         ) { on -> onPhotosOnlineChanged?.invoke(on) }
                         Text(tr("Voice input is always transcribed on this phone (Whisper, Hindi and English); nothing is sent online.", "बोली हुई बात हमेशा इसी फ़ोन पर लिखी जाती है (Whisper, हिंदी और अंग्रेज़ी); कुछ भी ऑनलाइन नहीं भेजा जाता।"),
@@ -633,7 +638,7 @@ fun SettingsDialog(
                     // ── 6. About ──
                     Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(tr("ArogyaDoot • guidance for ASHA & ANM health workers", "ArogyaDoot • आशा और ANM स्वास्थ्य कार्यकर्ताओं के लिए मार्गदर्शन"), color = SetMuted, fontSize = 11.sp)
-                        Text(tr("Offline: Gemma 3n · Online (optional): Qwen on Groq · Voice: Whisper on the phone", "ऑफ़लाइन: Gemma 3n · ऑनलाइन (वैकल्पिक): Groq पर Qwen · आवाज़: फ़ोन पर Whisper"), color = SetMuted, fontSize = 11.sp)
+                        Text(tr("Offline: Gemini Nano · Online (optional): Gemini in the cloud · Voice: Whisper on the phone", "ऑफ़लाइन: Gemini Nano · ऑनलाइन (वैकल्पिक): क्लाउड में Gemini · आवाज़: फ़ोन पर Whisper"), color = SetMuted, fontSize = 11.sp)
                         Text(tr("Not a diagnosis — always check with your ANM.", "यह निदान नहीं है — हमेशा अपनी ANM से पूछें।"), color = SetMuted, fontSize = 11.sp)
                     }
                     Spacer(Modifier.height(12.dp))

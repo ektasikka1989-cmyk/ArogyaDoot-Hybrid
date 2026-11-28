@@ -12,7 +12,8 @@ import android.util.Log
  */
 object ArogyaLocalVision {
     private const val TAG = "ArogyaLocalVision"
-    const val LABEL = "Gemma 3n (on this phone): looked at the photo"
+    /** BuildHybridAI 2026: Gemini Nano (Firebase AI Logic, on this phone only) reads photos in the competition build. */
+    val LABEL: String get() = if (ArogyaFlags.googleHybrid) "On-phone model (offline): Gemini Nano looked at the photo" else "Gemma 3n (on this phone): looked at the photo"
 
     /** Also used for the online (Groq) description of an attached photo, so both read it the same way. */
     const val DESCRIBE_PROMPT =
@@ -24,7 +25,7 @@ object ArogyaLocalVision {
         "Copy the writing on this card or register exactly, one row per line, keeping each date or value on the same line as its label. " +
             "Write [unclear] for anything you cannot read. Do not add, guess or explain anything."
 
-    fun ready(lm: LocalModelManager?): Boolean = lm?.isReadyForVision == true
+    fun ready(lm: LocalModelManager?): Boolean = if (ArogyaFlags.googleHybrid) ArogyaFirebaseHybrid.isReady() else lm?.isReadyForVision == true
 
     /**
      * Longest wait for one on-phone photo reading. 11 Nov 2026: raised after review (a slow phone or a dense register
@@ -62,6 +63,22 @@ object ArogyaLocalVision {
             ?.let { ArogyaPhotoText.clean(it) }
 
     private suspend fun run(lm: LocalModelManager?, bitmap: Bitmap, prompt: String, maxTokens: Int, what: String): String? {
+        if (ArogyaFlags.googleHybrid) {
+            // Patient photos never leave the phone: Gemini Nano only (ONLY_ON_DEVICE), same prompts, same checks.
+            if (bitmap.isRecycled || bitmap.width <= 0 || !ArogyaFirebaseHybrid.isReady()) return null
+            val t = System.currentTimeMillis()
+            val r = try {
+                kotlinx.coroutines.withTimeoutOrNull(timeLimitMs(what)) {
+                    ArogyaFirebaseHybrid.generateImage(prompt, bitmap, ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE, maxTokens)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "AROGYA_GEMINI_VISION what=$what failed ${e.message?.take(120)}"); null }
+            val text = r?.text?.trim().orEmpty()
+            val looping = text.isNotBlank() && KbReplyText.degenerateRepetition(text)?.startsWith("repeat:") == true
+            Log.i(TAG, "AROGYA_GEMINI_VISION what=$what ok=${text.isNotBlank() && !looping} chars=${text.length} ms=${System.currentTimeMillis() - t}")
+            if (looping) return null
+            // 28 Nov 2026: up to 8,000 characters kept (was 2,000: a register page with many people could be cut).
+            return text.takeIf { it.length >= (if (what == "count") 1 else 8) }?.take(8_000)
+        }
         if (lm == null || !lm.isReadyForVision || bitmap.isRecycled || bitmap.width <= 0) return null
         val t = System.currentTimeMillis()
         // 11 Nov 2026 (AN): a photo of something else (a wall, a face, a random object) could keep Gemma writing

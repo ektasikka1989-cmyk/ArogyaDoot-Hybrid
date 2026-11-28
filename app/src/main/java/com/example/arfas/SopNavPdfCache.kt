@@ -55,9 +55,20 @@ object SopNavPdfCache {
     }
 
     /** The worker explicitly requests a PDF download; reject a catalog-hash mismatch. */
-    suspend fun download(context: Context, url: String, catalogSha256: String = ""): File = withContext(Dispatchers.IO) {
+    /** The website answered with a web page (a sign-in, consent or bot check) instead of the PDF: open it in the browser. */
+    class WebPageNotPdf(message: String) : Exception(message)
+
+    suspend fun download(context: Context, url: String, catalogSha256: String = ""): File = downloadDetailed(context, url, catalogSha256).first
+
+    /**
+     * 28 Nov 2026 (owner: "the download PDF is not working, I have to attach it manually"): government sites replace a PDF
+     * at the same address. A newer edition no longer matches the indexed SHA-256; it used to be refused. Now it is kept as
+     * the "other copy" (exactly like a copy the worker attaches) and opened with a note that the page may differ.
+     * Returns the file and whether it is the exact indexed version.
+     */
+    suspend fun downloadDetailed(context: Context, url: String, catalogSha256: String = ""): Pair<File, Boolean> = withContext(Dispatchers.IO) {
         require(url.startsWith("https://")) { "Only secure HTTPS source links can be downloaded." }
-        validatedCached(context, url, catalogSha256)?.let { return@withContext it }
+        validatedCached(context, url, catalogSha256)?.let { return@withContext it to true }
         val target = cacheFile(context, url)
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, target.name + ".part")
@@ -90,13 +101,12 @@ object SopNavPdfCache {
             require(tmp.length() >= 8) { "Downloaded file is empty." }
             val magic = ByteArray(5)
             tmp.inputStream().use { require(it.read(magic) == 5) }
-            require(magic.toString(Charsets.US_ASCII) == "%PDF-") { "Source returned a web page, not a PDF." }
+            if (magic.toString(Charsets.US_ASCII) != "%PDF-") throw WebPageNotPdf("The website sent a web page, not the PDF.")
             val expected = validSha(catalogSha256)
-            require(expected.isBlank() || sha256(tmp) == expected) {
-                "Downloaded PDF does not match the indexed source SHA-256. Verify the source URL."
-            }
-            if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
-            target
+            val exact = expected.isBlank() || sha256(tmp) == expected
+            val dest = if (exact) target else File(target.parentFile, key(url) + ".other.pdf")
+            if (!tmp.renameTo(dest)) { tmp.copyTo(dest, overwrite = true); tmp.delete() }
+            dest to exact
         } finally { connection.disconnect(); if (tmp.exists()) tmp.delete() }
     }
 

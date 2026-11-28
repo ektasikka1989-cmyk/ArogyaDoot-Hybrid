@@ -15,6 +15,7 @@ import com.google.firebase.ai.ondevice.OnDeviceModelStatus
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.thinkingConfig
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.appcheck.FirebaseAppCheck
@@ -85,9 +86,18 @@ object ArogyaFirebaseHybrid {
     }
 
     /** One model per (mode, output ceiling). The cloud keeps the app's full budget; on-device asks for what fits. */
-    private fun model(mode: Mode, maxOutputTokens: Int, cloudOutputTokens: Int = maxOutputTokens): GenerativeModel = synchronized(models) {
+    /**
+     * 28 Nov 2026 (phone test: Ask SOP about 160 s on Gemini Nano 4 Full): AICore also offers PREVIEW_FAST, "optimized for
+     * maximum speed and lower latency" (firebase.google.com/docs/ai-logic/hybrid/android/configuration-options). It is
+     * used only for short helper steps (search plan, passage pick: [fast] = true) and only when this phone reports it
+     * AVAILABLE; the answer, forms and photos keep the full model.
+     */
+    @Volatile var fastAvailable: Boolean = false; private set
+
+    private fun model(mode: Mode, maxOutputTokens: Int, cloudOutputTokens: Int = maxOutputTokens, fast: Boolean = false): GenerativeModel = synchronized(models) {
         val onDevice = maxOutputTokens.coerceIn(64, NANO_REQUEST_TOKENS)
-        val key = "$mode:$maxOutputTokens:$cloudOutputTokens:$nanoPreview"
+        val useFast = fast && fastAvailable && nanoPreview
+        val key = "$mode:$maxOutputTokens:$cloudOutputTokens:$nanoPreview:$useFast"
         models.getOrPut(key) {
             Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
                 modelName = cloudModel(),
@@ -96,7 +106,7 @@ object ArogyaFirebaseHybrid {
                     thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
                 },
                 onDeviceConfig = OnDeviceConfig(mode = sdkMode(mode), maxOutputTokens = onDevice,
-                    modelOption = if (nanoPreview) OnDeviceModelOption.PREVIEW else OnDeviceModelOption.STABLE)
+                    modelOption = if (useFast) OnDeviceModelOption.PREVIEW_FAST else if (nanoPreview) OnDeviceModelOption.PREVIEW else OnDeviceModelOption.STABLE)
             )
         }
     }
@@ -106,14 +116,14 @@ object ArogyaFirebaseHybrid {
      * Throws on failure so callers keep their existing "this engine could not answer" handling.
      */
     suspend fun generate(prompt: String, mode: Mode, maxOutputTokens: Int, onPartial: ((String) -> Unit)? = null,
-                         stop: (CharSequence) -> Boolean = { false }, cloudOutputTokens: Int = maxOutputTokens): Reply {
+                         stop: (CharSequence) -> Boolean = { false }, cloudOutputTokens: Int = maxOutputTokens, fast: Boolean = false): Reply {
         check(ready) { "Gemini not ready: $lastError" }
         val t = System.currentTimeMillis()
         var attempt = 0
         while (true) {
             val text = StringBuilder(); var source = ""; var stopped = false
             try {
-                model(mode, maxOutputTokens, cloudOutputTokens).generateContentStream(prompt).takeWhile { !stopped }.collect { chunk ->
+                model(mode, maxOutputTokens, cloudOutputTokens, fast).generateContentStream(prompt).takeWhile { !stopped }.collect { chunk ->
                     source = runCatching { chunk.inferenceSource.toString() }.getOrDefault(source)
                     chunk.text?.let { piece -> text.append(piece); onPartial?.invoke(piece); if (stop(text)) stopped = true }
                 }
@@ -131,11 +141,28 @@ object ArogyaFirebaseHybrid {
                 }
                 // AICore per-app quota: retry with back-off (documented ErrorCode.BUSY), at most twice.
                 if (msg.contains("BUSY", true) && attempt < 2 && text.isEmpty()) { attempt++; delay(1000L shl attempt); continue }
+                // 28 Nov 2026 phone log: the cloud answered "This model is currently experiencing high demand" (temporary):
+                // one more try after 3 s. A quota error is not retried (another request would only use more quota).
+                if (msg.contains("high demand", true) && attempt < 1 && text.isEmpty()) { attempt++; delay(3000L); continue }
                 lastError = msg
                 Log.w(TAG, "GEMINI_GENERATE failed mode=$mode $msg")
                 throw e
             }
         }
+    }
+
+    /**
+     * One photo + instruction (Gemini Nano on the phone accepts text and one Bitmap). Patient photos use ONLY_ON_DEVICE.
+     * Throws on failure like [generate].
+     */
+    suspend fun generateImage(prompt: String, bitmap: android.graphics.Bitmap, mode: Mode, maxOutputTokens: Int): Reply {
+        check(ready) { "Gemini not ready: $lastError" }
+        val t = System.currentTimeMillis()
+        val r = model(mode, maxOutputTokens).generateContent(content { image(bitmap); text(prompt) })
+        val source = runCatching { r.inferenceSource.toString() }.getOrDefault("")
+        val reply = Reply(r.text.orEmpty(), source.contains("DEVICE", ignoreCase = true), System.currentTimeMillis() - t, source)
+        Log.i(TAG, "GEMINI_IMAGE mode=$mode source=$source chars=${reply.text.length} ms=${reply.ms}")
+        return reply
     }
 
     /** Gemini Nano 4 preview if the phone has it (or can download it), else the stable Nano. Returns the status used. */
@@ -150,11 +177,25 @@ object ArogyaFirebaseHybrid {
             return if (nanoPreview) preview else stable
         }
         Log.i(TAG, "GEMINI_NANO_OPTION preview=$preview using=PREVIEW")
+        fastAvailable = preview == "AVAILABLE" && runCatching {
+            Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(modelName = cloudModel(),
+                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_ON_DEVICE, maxOutputTokens = 64, modelOption = OnDeviceModelOption.PREVIEW_FAST))
+                .onDeviceExtension?.checkStatus() == OnDeviceModelStatus.AVAILABLE
+        }.getOrDefault(false)
+        Log.i(TAG, "GEMINI_NANO_FAST available=$fastAvailable")
         return preview
     }
 
     /** Gemini Nano on this phone: AVAILABLE, DOWNLOADABLE, DOWNLOADING, UNAVAILABLE or NOT_READY / ERROR. */
-    suspend fun nanoStatus(): String {
+    /** The last [nanoStatus] result, for screens that cannot wait for a check. */
+    @Volatile var lastNanoStatus: String = ""; private set
+
+    suspend fun nanoStatus(): String = nanoStatusNow().also { lastNanoStatus = it }
+
+    /** False only when the last check said Nano cannot run here (unknown, downloadable or downloading still try it). */
+    fun nanoMayRun(): Boolean = !(lastNanoStatus == "UNAVAILABLE" || lastNanoStatus == "NOT_READY" || lastNanoStatus.startsWith("ERROR"))
+
+    private suspend fun nanoStatusNow(): String {
         if (!ready) return "NOT_READY"
         return try {
             val s: Any = model(Mode.PREFER_ON_DEVICE, 256).onDeviceExtension?.checkStatus() ?: return "UNAVAILABLE"

@@ -585,7 +585,7 @@ object ArogyaAiExtras {
 data class ArogyaAiFeature(val feature: String, val whatAiDoes: String, val model: String, val maker: String, val metaModel: Boolean, val where: String)
 
 object ArogyaAiCatalog {
-    const val GEMMA = "Gemma 3n E2B (on-device)"
+    const val GEMMA = "Gemini Nano (on-device)"
     val features = listOf(
         ArogyaAiFeature("Ask SOP", "Finds the guideline passages and writes the answer from them; every statement is checked against the passages", GEMMA, "Google (open weights)", false, "On phone, offline"),
         ArogyaAiFeature("Ask SOP — search", "Understands the question's meaning to find the right guideline pages (semantic search)", "multilingual-e5-small", "Microsoft (open)", false, "On phone, offline"),
@@ -599,12 +599,12 @@ object ArogyaAiCatalog {
         ArogyaAiFeature("Message to ANM", "Polishes the fixed record-based message; every number and danger sign must survive or the template is shown", GEMMA, "Google (open weights)", false, "On phone, offline"),
         ArogyaAiFeature("Daily practice", "Makes questions from guide passages; the answer must be in the passage", GEMMA, "Google (open weights)", false, "On phone, offline"),
         ArogyaAiFeature("Organise notes", "Sorts spoken notes into observations, family report, action, pending question", GEMMA, "Google (open weights)", false, "On phone, offline"),
-        ArogyaAiFeature("Finish visit — online", "With signal and a key, Qwen3.8 27B on Groq fills the official form from the voice note instead (identifiers removed first); the phone model takes over if the call fails",
-            "Qwen3.8 27B (Groq)", "Alibaba (open weights), via Groq", false, "Cloud, when online and a key is saved"),
+        ArogyaAiFeature("Finish visit — online", "With signal, Gemini in the cloud fills the official form from the voice note instead (identifiers removed first); the phone model takes over if the call fails",
+            "Gemini (cloud)", "Alibaba (open weights), via Gemini", false, "Cloud, when online and a key is saved"),
         ArogyaAiFeature("Speak instead of typing — online", "Retired in this version: voice notes always use Whisper on the phone.",
             "—", "—", false, "Retired"),
         ArogyaAiFeature("Count drug kit", "Estimates how many items are in the photo; the ASHA taps each item, and her taps are the number that goes in the register",
-            "Gemma 3n vision on the phone (estimate); tap-to-count always works", "Google (open weights)", false, "On phone, offline"),
+            "Gemini Nano vision on the phone (estimate); tap-to-count always works", "Google (open weights)", false, "On phone, offline"),
         ArogyaAiFeature("Scan medicine", "Reads a strip/box label and pulls out name, batch, expiry and quantity; only text on the label is kept, and the ASHA confirms the stock entry",
             "ML Kit text recognition + on-phone rules and model fill", "Google", false, "On phone, offline"),
         ArogyaAiFeature("Reading aloud", "Reads answers and the demo to the ASHA in Hindi or English",
@@ -625,7 +625,7 @@ data class AiTableStatus(
     val llama: String,
     val llamaReady: Boolean,
     /**
-     * Configured cloud text label (e.g. "Qwen3.8 27B — Groq"), "" when no cloud
+     * Configured cloud text label (e.g. "Gemini (cloud) — Gemini"), "" when no cloud
      * text model applies. Glimmer is passed only when a Together key is saved.
      */
     val cloudText: String,
@@ -679,7 +679,7 @@ object ArogyaAiTable {
 
     fun rows(s: AiTableStatus, hindi: Boolean): List<AiTableRow> {
         fun tr(en: String, hi: String) = if (hindi) hi else en
-        val noKey = tr("(Groq key not saved)", "(Groq key नहीं है)")
+        val noKey = tr("(Firebase not set up)", "(Firebase सेट नहीं)")
         val noTextKey = tr("(key not saved)", "(key नहीं है)")
         val off = tr("(offline)", "(ऑफ़लाइन)")
         val notLoaded = tr("Phone model (not loaded)", "फ़ोन मॉडल (लोड नहीं)")
@@ -717,8 +717,8 @@ object ArogyaAiTable {
                 }
                 2 -> {
                     val (box, ok) = "—" to false // cloud counting (SAM) retired
-                    val phoneBox = if (s.visionOk) tr("Gemma 3n vision (estimate) + taps", "Gemma 3n दृष्टि (अनुमान) + दबाना")
-                        else tr("Tap to count (Gemma vision not ready)", "दबाकर गिनें (Gemma दृष्टि तैयार नहीं)")
+                    val phoneBox = if (s.visionOk) tr("Gemini Nano vision (estimate) + taps", "Gemini Nano दृष्टि (अनुमान) + दबाना")
+                        else tr("Tap to count (Gemini Nano vision not ready)", "दबाकर गिनें (Gemini Nano दृष्टि तैयार नहीं)")
                     val active = if (s.cloudFirst && ok) 1 else if (s.visionOk) 0 else -1
                     AiTableRow(d.icon, feature, does, phoneBox, box, s.visionOk, ok, active, safety)
                 }
@@ -747,7 +747,7 @@ object ArogyaAiTable {
             " · $guideLabel · " + tr("$guideCount official guides", "$guideCount आधिकारिक गाइड"))
         b.appendLine()
         b.appendLine(cell(tr("Feature", "सुविधा"), 36) + " | " + cell(tr("Phone (offline)", "फ़ोन (ऑफ़लाइन)"), 34) +
-            " | " + cell(tr("Groq cloud (online)", "Groq क्लाउड (ऑनलाइन)"), 44) + " | " + tr("Safety check", "सुरक्षा जाँच"))
+            " | " + cell(tr("Gemini cloud (online)", "Gemini क्लाउड (ऑनलाइन)"), 44) + " | " + tr("Safety check", "सुरक्षा जाँच"))
         b.appendLine("-".repeat(136))
         rows.forEach { r ->
             val ph = (if (r.active == 0) "▶ " else "") + r.phone + (if (!r.phoneOk && r.phone != "—") tr(" [unavailable]", " [नहीं है]") else "")

@@ -417,7 +417,8 @@ fun SopScaledText(content: @Composable () -> Unit) {
 internal fun SopEngineBadge(answeredBy: String, hindi: Boolean) {
     if (answeredBy.isBlank()) return
     val online = answeredBy.endsWith("(online)")
-    val model = if (online) answeredBy.removeSuffix(" (online)").trim() else answeredBy.substringAfter("): ", "").trim()
+    val model = (if (online) answeredBy.removeSuffix(" (online)").trim() else answeredBy.substringAfter("): ", "").trim())
+        .replace(Regex("^Gemini (gemini-[\\w.-]+) via Firebase$"), "Gemini")
     val label = (if (online) (if (hindi) "🌐 ऑनलाइन" else "🌐 Online") else (if (hindi) "📱 इसी फ़ोन पर (ऑफ़लाइन)" else "📱 On this phone (offline)")) +
         (if (model.isNotBlank()) " · " + model.take(32) else "")
     Surface(shape = RoundedCornerShape(50), color = if (online) Color(0xFFE3EEFB) else Color(0xFFE6F4EA)) {
@@ -516,16 +517,11 @@ private fun SopAnswerCardBody(answer: String, hindi: Boolean, sources: Map<Int, 
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                 }
             }
-            // Where the answer comes from, in one line (for ASHAs, doctors and officials alike).
-            Text(t("📚 From the official SOPs and guidelines on this phone (${SopRagAnswer.KB_DOCUMENTS} documents, collected ${SopRagAnswer.KB_COLLECTED}) · works offline",
-                "📚 इस फ़ोन पर रखे सरकारी SOP और दिशानिर्देशों से (${SopRagAnswer.KB_DOCUMENTS} दस्तावेज़, ${SopRagAnswer.KB_COLLECTED} को लिए गए) · बिना इंटरनेट"),
-                style = MaterialTheme.typography.labelMedium, color = Color(0xFF374151))
+            // 28 Nov 2026 (owner: "UI is very cluttered"): who wrote it, from how many official pages, and the caution, in one line.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SopEngineBadge(answeredBy, hindi)
-                Surface(shape = RoundedCornerShape(50), color = Color(0xFFFFEDD5)) {
-                    Text(t("AI draft from official pages · check before acting", "सरकारी पन्नों से AI मसौदा · काम से पहले जाँचें"), style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF9A3412), modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp))
-                }
+                Text(t("${sources.size} official page${if (sources.size == 1) "" else "s"} · AI draft, check before acting",
+                    "${sources.size} सरकारी पन्ने · AI मसौदा, काम से पहले जाँचें"), style = MaterialTheme.typography.labelSmall, color = Color(0xFF6B4E16))
             }
             if (transBusy) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -536,9 +532,11 @@ private fun SopAnswerCardBody(answer: String, hindi: Boolean, sources: Map<Int, 
                 t(" · numbers checked against the original", " · संख्याएँ मूल से मिलाई गईं"), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             val sections = remember(text) { sopSections(text) }
-            if (sections.any { it.kind != SopSectionKind.OTHER }) SopSectionedSummary(sections, sources, onOpen, hindi)
+            // 28 Nov 2026: a red step means "refer today"; ordinary steps are never shown as an alarm.
+            val refer = action == SopRagAnswer.ACTION_REFER
+            if (sections.any { it.kind != SopSectionKind.OTHER }) SopSectionedSummary(sections, sources, onOpen, hindi, urgentAllowed = refer)
             else {
-                SopSummaryBody(if (long && !expanded) blocks.take(SUMMARY_PREVIEW_BLOCKS) else blocks, sources, onOpen, hindi, lineTags = false)
+                SopSummaryBody(if (long && !expanded) blocks.take(SUMMARY_PREVIEW_BLOCKS) else blocks, sources, onOpen, hindi, lineTags = false, highlightUrgent = refer)
                 if (long) TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
                     Text(if (expanded) t("Show less", "कम दिखाएँ") else t("Show all steps", "सभी चरण दिखाएँ"))
                 }
@@ -562,10 +560,13 @@ private fun SopAnswerCardBody(answer: String, hindi: Boolean, sources: Map<Int, 
                 }
                 // Demo only: this part is opened by itself once, as if she tapped it, so the audience sees it.
                 LaunchedEffect(answer, autoSection) { autoSection?.let { delay(1500); runPart(it) } }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(SopRagAnswer.SECTION_DANGER to t("⚠ Danger signs", "⚠ खतरे के लक्षण"),
-                        SopRagAnswer.SECTION_REFER to t("🏥 When to go to ANM/PHC", "🏥 ANM/PHC कब जाएँ")).forEach { (kind, label) ->
-                        if (kind !in parts) OutlinedButton(enabled = partBusy.isEmpty(), onClick = { runPart(kind) }) { Text(label) }
+                // 28 Nov 2026 (owner: cluttered): the two extra parts side by side, short labels.
+                val pending = listOf(SopRagAnswer.SECTION_DANGER to t("⚠ Danger signs", "⚠ खतरे के लक्षण"),
+                    SopRagAnswer.SECTION_REFER to t("🏥 When to refer", "🏥 कब रेफ़र करें")).filter { it.first !in parts }
+                if (pending.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    pending.forEach { (kind, label) ->
+                        OutlinedButton(enabled = partBusy.isEmpty(), onClick = { runPart(kind) }, modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp)) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
                 if (partBusy.isNotEmpty()) {
@@ -687,8 +688,6 @@ private fun SopAnswerCardBody(answer: String, hindi: Boolean, sources: Map<Int, 
                     }
                 }
             }
-            Text(t("Read the official text below before acting. In doubt, ask your ANM/PHC.", "काम से पहले नीचे सरकारी पाठ पढ़ें। संदेह हो तो ANM/PHC से पूछें।"),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     online?.let { o ->
@@ -701,8 +700,8 @@ private fun SopAnswerCardBody(answer: String, hindi: Boolean, sources: Map<Int, 
                     "उन्हीं गाइड अंशों से ऑनलाइन लिखा गया। फ़ोन के सारांश से अलग हो तो गाइड का पाठ मानें और ANM से पूछें।"),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val onlineSections = remember(o) { sopSections(sopSummaryText(o)) }
-                if (onlineSections.any { it.kind != SopSectionKind.OTHER }) SopSectionedSummary(onlineSections, sources, onOpen, hindi)
-                else SopSummaryBody(onlineBlocks, sources, onOpen, hindi)
+                if (onlineSections.any { it.kind != SopSectionKind.OTHER }) SopSectionedSummary(onlineSections, sources, onOpen, hindi, urgentAllowed = false)
+                else SopSummaryBody(onlineBlocks, sources, onOpen, hindi, highlightUrgent = false)
                 // Same big actions as the main answer (21 Nov 2026): listen to or share the online check too.
                 val onlinePlain = remember(onlineBlocks) { sopPlain(onlineBlocks) }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -725,7 +724,7 @@ private fun SopAnswerCardBody(answer: String, hindi: Boolean, sources: Map<Int, 
 }
 
 /** Lines that tell her to refer or act at once are shown first-glance (generic action words, display only). */
-private val URGENT_LINE = Regex("(?i)\\b(refer|referral|urgent|urgently|immediately|emergency|hospital|danger sign)|रेफर|तुरंत|फौरन|अस्पताल|खतरे|turant|aspatal")
+private val URGENT_LINE = Regex("(?i)\\b(refer|referral|referred|urgent|urgently|immediately|emergency|hospital|danger sign)\\b|रेफर|तुरंत|फौरन|अस्पताल|खतरे|turant|aspatal")
 
 /** Short source name for a tag: "ASHA Job Aid: Home Visits for Newborn…" -> "ASHA Job Aid · p.26". */
 internal fun sopShortSource(src: SopNavSource, hindi: Boolean): String {
@@ -822,7 +821,8 @@ internal fun sopSections(text: String): List<SopSection> {
  *  ending with the official pages it came from, once. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun SopSectionedSummary(sections: List<SopSection>, sources: Map<Int, SopNavSource>, onOpen: (SopNavSource, String) -> Unit, hindi: Boolean) {
+private fun SopSectionedSummary(sections: List<SopSection>, sources: Map<Int, SopNavSource>, onOpen: (SopNavSource, String) -> Unit, hindi: Boolean,
+                                urgentAllowed: Boolean = true) {
     fun t(en: String, hi: String) = if (hindi) hi else en
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         sections.forEach { sec ->
@@ -842,7 +842,7 @@ private fun SopSectionedSummary(sections: List<SopSection>, sources: Map<Int, So
                 Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = titleColor)
                 if (sec.kind == SopSectionKind.ANSWER) sec.blocks.forEach { b ->
                     Text(b.text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, lineHeight = MaterialTheme.typography.titleMedium.lineHeight)
-                } else SopSummaryBody(sec.blocks, sources, onOpen, hindi, lineTags = false, highlightUrgent = sec.kind == SopSectionKind.STEPS || sec.kind == SopSectionKind.OTHER)
+                } else SopSummaryBody(sec.blocks, sources, onOpen, hindi, lineTags = false, highlightUrgent = urgentAllowed && (sec.kind == SopSectionKind.STEPS || sec.kind == SopSectionKind.OTHER))
                 val used = sec.citations.mapNotNull { sources[it] }.distinctBy { it.docId to it.page }
                 if (used.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(t("From:", "स्रोत:"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

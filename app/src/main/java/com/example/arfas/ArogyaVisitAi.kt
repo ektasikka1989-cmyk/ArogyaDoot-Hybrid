@@ -95,13 +95,15 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         // BuildHybridAI 2026: Firebase AI Logic hybrid inference replaces Gemma 3n and Groq (same prompts, same checks).
         if (ArogyaFlags.googleHybrid) {
             val online = appContext?.let { MetaOnline.hasInternet(it) } == true
-            val steps = ArogyaHybridPolicy.steps(cloud, c?.cloudFirst == true, online, prompt != cloudPrompt)
+            val steps = ArogyaHybridPolicy.steps(cloud, c?.cloudFirst == true, online, prompt != cloudPrompt, ArogyaFirebaseHybrid.nanoMayRun())
             Log.i(TAG, "AROGYA_ROUTE_DECISION engine=gemini feature=$feature online=$online steps=$steps")
             val limit = if (feature in EXTRACT_FEATURES) EXTRACT_LIMIT_MS else 300_000L
             for (step in steps) {
                 val text = if (step.cloudPrompt) cloudPrompt else prompt
-                val deviceBudget = ArogyaBudget.tokens(maxTokens, lang, promptTokensOf(text) + 64, ArogyaFirebaseHybrid.NANO_REQUEST_TOKENS, feature, "phone")
-                val cloudBudget = ArogyaBudget.tokens(cloudTokens, lang, ArogyaBudget.estimatePromptTokens(text.length), ArogyaBudget.CLOUD_CONTEXT, feature, "cloud")
+                // 28 Nov 2026 (project owner): every Gemini reply may use at least HYBRID_MIN_TOKENS (4000). On the phone
+                // that is capped by Gemini Nano's 4000-token request limit (prompt + reply), so the phone gets all the room left.
+                val deviceBudget = ArogyaBudget.tokens(maxOf(maxTokens, HYBRID_MIN_TOKENS), lang, promptTokensOf(text) + 64, ArogyaFirebaseHybrid.NANO_REQUEST_TOKENS, feature, "phone")
+                val cloudBudget = ArogyaBudget.tokens(maxOf(cloudTokens, HYBRID_MIN_TOKENS), lang, ArogyaBudget.estimatePromptTokens(text.length), ArogyaBudget.CLOUD_CONTEXT, feature, "cloud")
                 // The phone keeps its one retry when a reply could not be used (prose instead of JSON, a cut reply).
                 val tries = if (step.mode == ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD) 1 else 2
                 for (k in 0 until tries) {
@@ -271,7 +273,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             val passages = sopPromptPassages(results)
             if (passages.isEmpty()) return null to "no guideline passages to check against"
             val prompt = SopRagAnswer.prompt(results.original, results.turns.map { it.reply }, passages)
-            val r = try { withTimeoutOrNull(CLOUD_LONG_DEADLINE_MS) { ArogyaFirebaseHybrid.generate(prompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, SOP_ONLINE_TOKENS) } }
+            val r = try { withTimeoutOrNull(HYBRID_CLOUD_DEADLINE_MS) { ArogyaFirebaseHybrid.generate(prompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, maxOf(SOP_ONLINE_TOKENS, HYBRID_MIN_TOKENS)) } }
                 catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             Log.i(TAG, "AROGYA_ROUTE feature=sop_check_online engine=gemini ok=${r != null} passages=${passages.size} ms=${r?.ms}")
             val body = r?.text?.let { SopRagDecision.tags(SopRagAnswer.splitAction(SopRagAnswer.trimLoop(it)).second).body }?.takeIf { it.isNotBlank() }
@@ -392,12 +394,31 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         val sopOnline = appContext != null && MetaOnline.hasInternet(appContext)
         val sopCloudAllowed = reviewedAttachmentText.isBlank()
         val sopCloudFirst = cloudNow?.cloudFirst == true
+        // 28 Nov 2026 (gap D16): the cloud copy of each prompt has registered people's names, phone numbers and e-mails
+        // removed from what the ASHA typed (question and replies); the guide passages are left exactly as they are.
+        val typed = (listOf(plan.original) + turns.flatMap { t -> listOf(t.reply) + t.responses.map { it.reply } }).filter { it.isNotBlank() }.distinct()
+        val knownPeople = if (hybrid && sopOnline && sopCloudAllowed) runCatching {
+            ArogyaRegistryStore.get(appContext!!).state.value.beneficiaries.flatMap { listOf(it.name, it.relativeName) }
+        }.getOrDefault(emptyList()) else emptyList()
+        fun sopCloudCopy(prompt: String): String = typed.sortedByDescending { it.length }.fold(prompt) { p, t ->
+            val clean = ArogyaOnlinePolicy.scrubKnownPeople(t, knownPeople)
+            if (clean == t) p else p.replace(t, clean)
+        }
         suspend fun sopGemini(prompt: String, tokens: Int): String? {
-            for (step in ArogyaHybridPolicy.steps(sopCloudAllowed, sopCloudFirst, sopOnline, promptsDiffer = false)) {
+            val cloudCopy = if (sopOnline && sopCloudAllowed) sopCloudCopy(prompt) else prompt
+            for (step in ArogyaHybridPolicy.steps(sopCloudAllowed, sopCloudFirst, sopOnline, promptsDiffer = cloudCopy != prompt, nanoAvailable = ArogyaFirebaseHybrid.nanoMayRun())) {
+                val sent = if (step.cloudPrompt) cloudCopy else prompt
+                // Gemini Nano takes at most 4000 tokens per request (prompt + answer). The phone gets what fits after the
+                // prompt; a prompt sized for the cloud that leaves no room is not sent to the phone at all.
+                val deviceRoom = ArogyaFirebaseHybrid.NANO_REQUEST_TOKENS - SopRagTokens.estimate(sent)
+                if (step.mode == ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE && deviceRoom < 64) {
+                    Log.i("SopAudit", "rag gemini mode=${step.mode} skipped prompt_too_long_for_nano room=$deviceRoom"); continue
+                }
+                val deviceTokens = minOf(tokens, deviceRoom).coerceAtLeast(64)
                 val r = try {
                     withTimeoutOrNull(sopRemainingMs(endAt)) {
                         // 21 Nov 2026 loop guard kept: a genuine repetition loop ends the stream; the text before it is kept.
-                        ArogyaFirebaseHybrid.generate(prompt, step.mode, tokens, stop = { SopRagAnswer.loopCut(it) >= 0 }, cloudOutputTokens = tokens)
+                        ArogyaFirebaseHybrid.generate(sent, step.mode, deviceTokens, stop = { SopRagAnswer.loopCut(it) >= 0 }, cloudOutputTokens = tokens)
                     }
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
                 Log.i("SopAudit", "rag gemini mode=${step.mode} ok=${r != null && r.text.isNotBlank()} onDevice=${r?.onDevice} ms=${r?.ms} chars=${r?.text?.length ?: 0}")
@@ -1408,8 +1429,8 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             if (hybrid) {
                 // BuildHybridAI 2026: cloud Gemini gets only the scrubbed note (same as Groq did).
                 val cloudPrompt = "You fill official health forms from notes. Reply with JSON only.\n\n" + ArogyaOfficialForms.prompt(spec, column, ArogyaOfficialForms.scrub(b, text))
-                val r = withTimeoutOrNull(CLOUD_LONG_DEADLINE_MS) { ArogyaFirebaseHybrid.generate(cloudPrompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, FORM_CLOUD_TOKENS) }
-                    ?: error("no reply within ${CLOUD_LONG_DEADLINE_MS / 1000} s")
+                val r = withTimeoutOrNull(HYBRID_CLOUD_DEADLINE_MS) { ArogyaFirebaseHybrid.generate(cloudPrompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, maxOf(FORM_CLOUD_TOKENS, HYBRID_MIN_TOKENS)) }
+                    ?: error("no reply within ${HYBRID_CLOUD_DEADLINE_MS / 1000} s")
                 label = r.label; wasCloud = true
                 return ArogyaOfficialForms.parse(r.text, spec, column, text)
             }
@@ -1432,7 +1453,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             if (hybrid) {
                 // BuildHybridAI 2026: the full note stays on the phone (Gemini Nano only).
                 val phonePrompt = ArogyaOfficialForms.prompt(spec, column, text)
-                val budget = ArogyaBudget.tokens(FORM_PHONE_TOKENS, ArogyaBudget.langOf(text), promptTokensOf(phonePrompt) + 64, ArogyaFirebaseHybrid.NANO_REQUEST_TOKENS, "fill_form", "phone")
+                val budget = ArogyaBudget.tokens(maxOf(FORM_PHONE_TOKENS, HYBRID_MIN_TOKENS), ArogyaBudget.langOf(text), promptTokensOf(phonePrompt) + 64, ArogyaFirebaseHybrid.NANO_REQUEST_TOKENS, "fill_form", "phone")
                 val r = ArogyaFirebaseHybrid.generate(phonePrompt, ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE, budget)
                 label = r.label
                 return ArogyaOfficialForms.parse(r.text, spec, column, text)
@@ -1462,7 +1483,11 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         // returned no AI fields. The worker can switch to Cloud First explicitly.
         if (values == null) { label = "Fixed patterns only (no model)"; values = ArogyaOfficialForms.parse("", spec, column, text) }
         // Cloud first, but the cloud did not fill the form: the label names it and says why (never a silent switch).
-        if (cloudFirst && (endpoint == null || label != endpoint.label)) {
+        // BuildHybridAI build: the cloud is Gemini (Firebase); the note is only "not used online" when Gemini did not fill it.
+        if (hybrid && cloudFirst && !wasCloud) {
+            val why = if (!cloudReady) "no internet" else msg.substringAfter("Online model not used:", "the call failed").trim().substringBefore(" On-phone").ifBlank { "the call failed" }
+            label = "Gemini ${ArogyaFirebaseHybrid.cloudModel()} via Firebase • online — not used: $why · $label"
+        } else if (!hybrid && cloudFirst && (endpoint == null || label != endpoint.label)) {
             val why = when {
                 !cloudReady && appContext != null && !MetaOnline.hasInternet(appContext) -> "no internet"
                 !cloudReady -> "no Groq key saved"
@@ -1493,6 +1518,10 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         /** Form fill output (English base; Hindi x2.5 via ArogyaBudget), clamped to the window. */
         const val FORM_PHONE_TOKENS = 2_400
         const val FORM_CLOUD_TOKENS = 3_000
+        /** BuildHybridAI build (project owner, 28 Nov 2026): no Gemini reply is limited below 4000 tokens (phone: what fits). */
+        const val HYBRID_MIN_TOKENS = 4_000
+        /** BuildHybridAI build: a cloud Gemini call may take up to 2 minutes (4000 tokens + thinking) before it is given up. */
+        const val HYBRID_CLOUD_DEADLINE_MS = 120_000L
         /** Passages read for "More detail" (normal answers read 6); ~12,000 chars fits the 8K window with a 2,400-token answer. */
         const val DETAIL_PASSAGES = 8
         /** Added to the prompt for the one retry when the phone's first reply could not be used. */

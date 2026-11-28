@@ -270,9 +270,9 @@ private fun WelcomePage(hindi: Boolean) {
         Triple("📱", tr("Gemini Nano on this phone", "इस फ़ोन पर Gemini Nano"), tr("Offline AI through Firebase AI Logic · managed by Android (AICore)", "Firebase AI Logic से ऑफ़लाइन AI · Android (AICore) संभालता है")),
         Triple("📚", tr("Health guide", "स्वास्थ्य गाइड"), tr("Official ASHA guides · comes with the app", "आधिकारिक आशा गाइड · ऐप के साथ आती है")),
         Triple("☁", tr("Gemini in the cloud", "क्लाउड में Gemini"), tr("Used when there is internet · no key needed", "इंटरनेट होने पर · किसी key की ज़रूरत नहीं")))
-    else listOf(Triple("📦", tr("Offline AI model", "ऑफ़लाइन AI मॉडल"), tr("Gemma 3n E2B · ${ArogyaSetupPlan.gb(ArogyaSetupPlan.GEMMA_BYTES)} · AI on the phone, no internet needed", "Gemma 3n E2B · ${ArogyaSetupPlan.gb(ArogyaSetupPlan.GEMMA_BYTES)} · बिना इंटरनेट फ़ोन पर AI")),
+    else listOf(Triple("📦", tr("Offline AI model", "ऑफ़लाइन AI मॉडल"), tr("Gemini Nano · ${ArogyaSetupPlan.gb(ArogyaSetupPlan.GEMMA_BYTES)} · AI on the phone, no internet needed", "Gemini Nano · ${ArogyaSetupPlan.gb(ArogyaSetupPlan.GEMMA_BYTES)} · बिना इंटरनेट फ़ोन पर AI")),
         Triple("📚", tr("Health guide", "स्वास्थ्य गाइड"), tr("Official ASHA guides · comes with the app", "आधिकारिक आशा गाइड · ऐप के साथ आती है")),
-        Triple("🔑", tr("Groq AI key (optional)", "Groq AI key (वैकल्पिक)"), tr("Better answers online with Qwen3", "Qwen3 से बेहतर ऑनलाइन जवाब"))))
+        Triple("🔑", tr("Gemini AI key (optional)", "Gemini AI key (वैकल्पिक)"), tr("Better answers online with Gemini (cloud)", "Gemini (cloud) से बेहतर ऑनलाइन जवाब"))))
         .forEachIndexed { i, (e, t, d) ->
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -305,7 +305,7 @@ private fun ModelsPage(hindi: Boolean, installed: Boolean, onChanged: () -> Unit
     val free = remember { (context.getExternalFilesDir(null) ?: context.filesDir).usableSpace }
     fun install(uri: Uri, fromDownload: Boolean) {
         if (installing) return
-        installing = true; error = ""; installMsg = tr("Installing the Gemma model…", "Gemma मॉडल इंस्टॉल हो रहा है…")
+        installing = true; error = ""; installMsg = tr("Installing the Gemini Nano model…", "Gemini Nano मॉडल इंस्टॉल हो रहा है…")
         scope.launch {
             try {
                 if (fromDownload) {
@@ -347,17 +347,17 @@ private fun ModelsPage(hindi: Boolean, installed: Boolean, onChanged: () -> Unit
                     val html = head != null && ArogyaSetupPlan.looksLikeHtml(head)
                     Log.w("ArogyaDemo", "AROGYA_SETUP_DOWNLOAD not_a_zip name=$name html=$html")
                     if (fromDownload) { ArogyaSetupDownload.finish(context, name); dl = null }
-                    error = if (html) tr("The download was an error page, not the Gemma bundle. Start the download again.",
-                        "डाउनलोड Gemma बंडल नहीं, एक error पेज था। डाउनलोड फिर से शुरू करें।")
-                    else tr("This file is not the Gemma bundle, so it was not installed.",
-                        "यह फ़ाइल Gemma बंडल नहीं है, इसलिए इंस्टॉल नहीं की।")
+                    error = if (html) tr("The download was an error page, not the Gemini Nano bundle. Start the download again.",
+                        "डाउनलोड Gemini Nano बंडल नहीं, एक error पेज था। डाउनलोड फिर से शुरू करें।")
+                    else tr("This file is not the Gemini Nano bundle, so it was not installed.",
+                        "यह फ़ाइल Gemini Nano बंडल नहीं है, इसलिए इंस्टॉल नहीं की।")
                     return@launch
                 }
-                installMsg = tr("Installing the Gemma model…", "Gemma मॉडल इंस्टॉल हो रहा है…"); ArogyaSetup.installGemma(context, uri, pickedName) { installPct = it }
+                installMsg = tr("Installing the Gemini Nano model…", "Gemini Nano मॉडल इंस्टॉल हो रहा है…"); ArogyaSetup.installGemma(context, uri, pickedName) { installPct = it }
                 val ok = withContext(Dispatchers.IO) { ArogyaSetup.gemmaInstalled(context) }
                 Log.i("ArogyaDemo", "AROGYA_SETUP models_install ok=$ok")
                 if (ok) { if (fromDownload) ArogyaSetupDownload.finish(context, name); dl = null }
-                else error = tr("The Gemma model did not install. Check free space and try again.", "Gemma मॉडल इंस्टॉल नहीं हुआ। खाली जगह जाँचकर फिर कोशिश करें।")
+                else error = tr("The Gemini Nano model did not install. Check free space and try again.", "Gemini Nano मॉडल इंस्टॉल नहीं हुआ। खाली जगह जाँचकर फिर कोशिश करें।")
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 error = tr("Install stopped: ", "इंस्टॉल रुका: ") + (e.message ?: "").take(160)
             } finally { installing = false; onChanged() }
@@ -395,8 +395,8 @@ private fun ModelsPage(hindi: Boolean, installed: Boolean, onChanged: () -> Unit
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         StepIcon("📦")
         Text(tr("Offline AI model", "ऑफ़लाइन AI मॉडल"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(tr("Gemma 3n E2B on the phone, so it can answer, read photos and fill forms with no internet.",
-            "फ़ोन पर Gemma 3n E2B, ताकि यह बिना इंटरनेट जवाब दे, फ़ोटो पढ़े और फ़ॉर्म भरे।"), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        Text(tr("Gemini Nano on the phone, so it can answer, read photos and fill forms with no internet.",
+            "फ़ोन पर Gemini Nano, ताकि यह बिना इंटरनेट जवाब दे, फ़ोटो पढ़े और फ़ॉर्म भरे।"), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
     }
     if (installed) {
         DoneBadge(tr("Done — offline AI models are installed", "हो गया — ऑफ़लाइन AI मॉडल इंस्टॉल हैं"))
@@ -435,7 +435,7 @@ private fun ModelsPage(hindi: Boolean, installed: Boolean, onChanged: () -> Unit
                     }
                     Button(onClick = {
                         error = ""
-                        runCatching { ArogyaSetupDownload.start(context, ArogyaSetupPlan.GEMMA_URL_PRIMARY, ArogyaSetupPlan.GEMMA_FILE, tr("ArogyaDoot — Gemma 3n model", "ArogyaDoot — Gemma 3n मॉडल"), wifiOnly) }
+                        runCatching { ArogyaSetupDownload.start(context, ArogyaSetupPlan.GEMMA_URL_PRIMARY, ArogyaSetupPlan.GEMMA_FILE, tr("ArogyaDoot — Gemini Nano model", "ArogyaDoot — Gemini Nano मॉडल"), wifiOnly) }
                             .onFailure { error = tr("Could not start the download: ", "डाउनलोड शुरू नहीं हुआ: ") + it.message }
                         speed = 0
                     }, enabled = enough, modifier = Modifier.fillMaxWidth()) { Text(tr("⬇ Download and install", "⬇ डाउनलोड और इंस्टॉल करें")) }
@@ -564,9 +564,9 @@ private fun KeyPage(hindi: Boolean, saved: Boolean, onChanged: () -> Unit) {
         "Key चल रही है, पर यह फ़ोन उसे सुरक्षित सेव नहीं कर पाया। फिर कोशिश करें; बार-बार हो तो फ़ोन रीस्टार्ट करें।")
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         StepIcon("🔑")
-        Text(tr("Groq AI key (optional)", "Groq AI key (वैकल्पिक)"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(tr("With a key, ArogyaDoot gives better answers online with Qwen3 on Groq, plus photo reading. Without it, everything runs on the phone.",
-            "Key से ArogyaDoot ऑनलाइन Groq पर Qwen3 से बेहतर जवाब देता है, साथ में फ़ोटो पढ़ना। इसके बिना सब फ़ोन पर चलता है।"),
+        Text(tr("Gemini AI key (optional)", "Gemini AI key (वैकल्पिक)"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(tr("With a key, ArogyaDoot gives better answers online with Qwen on Groq, plus photo reading. Without it, everything runs on the phone.",
+            "Key से ArogyaDoot ऑनलाइन Gemini पर Gemini (cloud) से बेहतर जवाब देता है, साथ में फ़ोटो पढ़ना। इसके बिना सब फ़ोन पर चलता है।"),
             textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
     }
     if (saved && result.isBlank()) DoneBadge(tr("Done — a Groq key is saved", "हो गया — Groq key सेव है"))
@@ -576,7 +576,7 @@ private fun KeyPage(hindi: Boolean, saved: Boolean, onChanged: () -> Unit) {
             OutlinedButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ArogyaSetupPlan.KEY_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
                 modifier = Modifier.fillMaxWidth()) { Text(tr("🔗 Create a free key at console.groq.com", "🔗 console.groq.com पर मुफ़्त key बनाएँ")) }
             Text(tr("2. Paste the key here and test it.", "2. Key यहाँ चिपकाएँ और जाँचें।"), fontWeight = FontWeight.Bold)
-            OutlinedTextField(key, { key = it.trim(); result = ""; ok = false; offerSaveAnyway = false }, label = { Text(if (saved) tr("Replace saved key", "सेव key बदलें") else tr("Groq API key", "Groq API key")) },
+            OutlinedTextField(key, { key = it.trim(); result = ""; ok = false; offerSaveAnyway = false }, label = { Text(if (saved) tr("Replace saved key", "सेव key बदलें") else tr("Gemini API key", "Gemini API key")) },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),
                 visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -590,7 +590,7 @@ private fun KeyPage(hindi: Boolean, saved: Boolean, onChanged: () -> Unit) {
                     val outcome: Pair<Boolean, String> = withContext(Dispatchers.IO) {
                         if (!MetaOnline.hasInternet(context)) return@withContext false to "offline"
                         try {
-                            val groqEp = ArogyaModelEndpoints.byId("groq") ?: error("no Groq endpoint"); val client = OpenAiCompatibleClient(groqEp, { k }, 25_000)
+                            val groqEp = ArogyaModelEndpoints.byId("groq") ?: error("no Gemini endpoint"); val client = OpenAiCompatibleClient(groqEp, { k }, 25_000)
                             val reply = withTimeoutOrNull(25_000) { client.completeStream("Reply with one word.", "Say OK.", 10) {} }
                             if (reply == null) false to "timeout" else if (reply.isBlank()) false to "empty reply" else true to reply.take(20)
                         } catch (e: CancellationException) { throw e } catch (e: OpenAiCompatibleClient.HttpError) {
@@ -599,11 +599,11 @@ private fun KeyPage(hindi: Boolean, saved: Boolean, onChanged: () -> Unit) {
                     }
                     testing = false
                     when {
-                        outcome.first -> if (save(k)) { ok = true; key = ""; result = tr("✓ The key works — Qwen3 answered. Saved.", "✓ Key चल रही है — Qwen3 ने जवाब दिया। सेव हो गई।") }
+                        outcome.first -> if (save(k)) { ok = true; key = ""; result = tr("✓ The key works — Gemini (cloud) answered. Saved.", "✓ Key चल रही है — Gemini (cloud) ने जवाब दिया। सेव हो गई।") }
                             else { ok = false; result = saveFailed }
                         outcome.second == "offline" -> { result = tr("No internet right now, so the key cannot be tested.", "अभी इंटरनेट नहीं, इसलिए key जाँची नहीं जा सकती।"); offerSaveAnyway = true }
-                        outcome.second == "rejected" -> result = tr("Groq rejected this key. Copy it again from console.groq.com and paste.", "Groq ने यह key नहीं मानी। console.groq.com से फिर कॉपी करके चिपकाएँ।")
-                        outcome.second == "timeout" -> { result = tr("Groq did not reply in 25 s (weak signal?).", "Groq ने 25 सेकंड में जवाब नहीं दिया (कमज़ोर सिग्नल?)।"); offerSaveAnyway = true }
+                        outcome.second == "rejected" -> result = tr("Gemini rejected this key. Copy it again from console.groq.com and paste.", "Gemini ने यह key नहीं मानी। console.groq.com से फिर कॉपी करके चिपकाएँ।")
+                        outcome.second == "timeout" -> { result = tr("Gemini did not reply in 25 s (weak signal?).", "Gemini ने 25 सेकंड में जवाब नहीं दिया (कमज़ोर सिग्नल?)।"); offerSaveAnyway = true }
                         else -> { result = tr("The test did not work: ", "जाँच नहीं हुई: ") + outcome.second; offerSaveAnyway = true }
                     }
                     Log.i("ArogyaDemo", "AROGYA_SETUP key_test ok=${outcome.first} why=${if (outcome.first) "ok" else outcome.second.take(30)}")
@@ -635,9 +635,9 @@ private fun DonePage(hindi: Boolean, s: ArogyaSetupPlan.Status) {
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(s.models to tr("Offline AI model (Gemma 3n E2B)", "ऑफ़लाइन AI मॉडल (Gemma 3n E2B)"),
+            listOf(s.models to tr("Offline AI model (Gemini Nano)", "ऑफ़लाइन AI मॉडल (Gemini Nano)"),
                 s.guide to tr("ASHA Health Guide", "आशा स्वास्थ्य गाइड"),
-                s.key to tr("Groq AI key (Qwen3)", "Groq AI key (Qwen3)")).forEach { (done, label) ->
+                s.key to tr("Gemini AI key (Gemini (cloud))", "Gemini AI key (Gemini (cloud))")).forEach { (done, label) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(24.dp).background(if (done) SetupGreen else MaterialTheme.colorScheme.surfaceVariant, CircleShape), contentAlignment = Alignment.Center) {
                         Text(if (done) "✓" else "–", color = if (done) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold) }

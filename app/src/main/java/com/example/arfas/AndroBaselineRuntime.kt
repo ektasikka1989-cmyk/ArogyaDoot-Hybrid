@@ -1202,7 +1202,8 @@ class AndroBaselineRuntime(
     private suspend fun photoDescriptionForSearch(photo: Phase1UserAttachment, bitmap: Bitmap, preferOnline: Boolean): String {
         fun firstLines(t: String) = t.lines().map { it.trim().trimStart('-', '*', '•').trim() }
             .filter { it.length > 3 && !it.contains("unclear", ignoreCase = true) }.take(3).joinToString(", ")
-        if (preferOnline && GroqChatProvider.photosOnlineAllowed && canAttemptCloud()) {
+        // BuildHybridAI 2026: the competition build never sends a photo to Groq; Gemini Nano reads it on the phone.
+        if (!ArogyaFlags.googleHybrid && preferOnline && GroqChatProvider.photosOnlineAllowed && canAttemptCloud()) {
             val online = runCatching {
                 withTimeoutOrNull(PHOTO_DESCRIBE_ONLINE_MS) { groqProvider.chatVision(emptyList(), ArogyaLocalVision.DESCRIBE_PROMPT, bitmap) }
             }.onFailure { if (it is CancellationException) throw it }.getOrNull().orEmpty()
@@ -4658,6 +4659,8 @@ class AndroBaselineRuntime(
                 runtimeHealth.cloudFailure("fallback_no_accepted_answer", groqProvider.status())
                 return TurnResult(
                     text = when {
+                        ArogyaFlags.googleHybrid && localModelManager?.isReady != true ->
+                            "This voice assistant answers online with Gemini, and the internet could not be reached. With no signal, use Ask SOP: it answers on this phone with Gemini Nano."
                         localModelManager?.isReady != true ->
                             "The on-phone AI (Gemma) is not ready yet, so I couldn't answer. Open Settings to see its status" +
                                 (if (!groqProvider.hasApiKey()) ", or add a Groq API key there for online answers." else ".")

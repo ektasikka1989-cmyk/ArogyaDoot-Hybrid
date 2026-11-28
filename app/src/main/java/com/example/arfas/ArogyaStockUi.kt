@@ -360,15 +360,16 @@ fun MedScanDialog(hindi: Boolean, ai: ArogyaVisitAi, items: List<StockItem>,
     // "Read online": the same label photo, read again by Qwen on Groq when the phone's reading was incomplete.
     fun readOnline() {
         val bmp = bitmap ?: return
-        busy = true; onlineNote = ""; phase = tr("Qwen (online) is reading the label…", "Qwen (ऑनलाइन) लेबल पढ़ रहा है…")
+        busy = true; onlineNote = ""; phase = (if (ArogyaFlags.googleHybrid) tr("Gemini (cloud) is reading the label…", "Gemini (क्लाउड) लेबल पढ़ रहा है…") else tr("Qwen (online) is reading the label…", "Qwen (ऑनलाइन) लेबल पढ़ रहा है…"))
         scope.launch {
             try {
-                val (net, key) = withContext(Dispatchers.IO) { MetaOnline.hasInternet(context) to runCatching { ArogyaCloud.textChoice(context).let { it.first != null && it.second.isNotBlank() } }.getOrDefault(false) }
+                val (net, key) = withContext(Dispatchers.IO) { MetaOnline.hasInternet(context) to (if (ArogyaFlags.googleHybrid) ArogyaFirebaseHybrid.isReady() else runCatching { ArogyaCloud.textChoice(context).let { it.first != null && it.second.isNotBlank() } }.getOrDefault(false)) }
                 if (!net || !key) { onlineNote = if (!net) tr("No internet on the phone. Connect to Wi-Fi or mobile data, then press again.", "फ़ोन पर इंटरनेट नहीं। Wi-Fi या मोबाइल डेटा जोड़कर फिर दबाएँ।")
+                    else if (ArogyaFlags.googleHybrid) tr("Gemini (cloud) is not ready yet. Open ✨ AI → Setup, run the cloud test, then press again.", "Gemini (cloud) अभी तैयार नहीं। ✨ AI → Setup खोलें, क्लाउड जाँच चलाएँ, फिर दबाएँ।")
                     else tr("No Groq key saved. Add it in ✨ AI → Cloud settings (a Groq key, starting gsk_), then press again.", "Groq key सेव नहीं। ✨ AI → Cloud सेटिंग में Groq key डालें (gsk_ से शुरू), फिर दबाएँ।"); return@launch }
                 val t = System.currentTimeMillis()
                 val text = ArogyaPhotoVision.transcribe(context, bmp, emptyList(), ArogyaPhotoText.Kind.MEDICINE)
-                if (text == null) { onlineNote = tr("Qwen3 could not read this label.", "Qwen3 यह लेबल नहीं पढ़ पाया।"); return@launch }
+                if (text == null) { onlineNote = (if (ArogyaFlags.googleHybrid) tr("Gemini (cloud) could not read this label.", "Gemini (क्लाउड) यह लेबल नहीं पढ़ पाया।") else tr("Qwen3 could not read this label.", "Qwen3 यह लेबल नहीं पढ़ पाया।")); return@launch }
                 val (res, eng0, _) = withContext(Dispatchers.IO) { ai.scanMedicine(text) }
                 // 11 Nov 2026 (AN): a photo of something else (no batch, expiry or quantity, and no known medicine name) gives a
                 // clear message instead of a form with the photo's first line as the medicine name.

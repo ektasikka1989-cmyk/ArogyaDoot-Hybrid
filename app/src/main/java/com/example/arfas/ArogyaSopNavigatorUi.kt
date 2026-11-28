@@ -44,7 +44,9 @@ class SopNavSession {
     var earlier by mutableStateOf<List<Pair<String, SopNavResults>>>(emptyList())
     /** A very short question waiting for "who is it for" before searching. */
     var vague by mutableStateOf<String?>(null)
-    fun clear() { typed = ""; statement = ""; plan = null; turns = emptyList(); result = null; error = ""; warning = null; attachmentReviewed = false; reviewedAttachmentText = ""; lastSearchAttachment = ""; followUpOf = null; earlier = emptyList(); vague = null }
+    /** 28 Nov 2026: bumped by New and by "Other examples", so the example questions change each time. */
+    var samplesRound by mutableStateOf(0)
+    fun clear() { samplesRound++; typed = ""; statement = ""; plan = null; turns = emptyList(); result = null; error = ""; warning = null; attachmentReviewed = false; reviewedAttachmentText = ""; lastSearchAttachment = ""; followUpOf = null; earlier = emptyList(); vague = null }
 }
 
 /**
@@ -162,13 +164,22 @@ fun ArogyaSopNavigatorDialog(
         Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(6.dp), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(12.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onClose, enabled = !state.busy) { Text("✕") }
-                    Text(choose("Ask SOP", "SOP से पूछें"), modifier = Modifier.weight(1f),
+                    // 28 Nov 2026 (owner: cluttered header): close, one-line title, language, New, and ⋮ for past answers and guides.
+                    val pad = PaddingValues(horizontal = 8.dp)
+                    TextButton(onClick = onClose, enabled = !state.busy, contentPadding = pad) { Text("✕") }
+                    Text(choose("Ask SOP", "SOP से पूछें"), modifier = Modifier.weight(1f), maxLines = 1,
                         style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    TextButton(onClick = { screenHindi = !screenHindi }) { Text(if (hindi) "EN" else "हिं") }
-                    TextButton(onClick = { historyOpen = !historyOpen; if (historyOpen) { notebook = SopNotebookStore.list(ctx); notebookNote = "" } }, enabled = !state.busy) { Text("☰") }
-                    TextButton(onClick = onGuides, enabled = !state.busy) { Text("📚") }
-                    TextButton(onClick = { work?.cancel(); state.clear() }, enabled = !state.busy) { Text(choose("New", "नया")) }
+                    TextButton(onClick = { screenHindi = !screenHindi }, contentPadding = pad) { Text(if (hindi) "EN" else "हिं") }
+                    TextButton(onClick = { work?.cancel(); state.clear() }, enabled = !state.busy, contentPadding = pad) { Text(choose("New", "नया")) }
+                    var headerMenu by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick = { headerMenu = true }, enabled = !state.busy, contentPadding = pad) { Text("⋮") }
+                        DropdownMenu(expanded = headerMenu, onDismissRequest = { headerMenu = false }) {
+                            DropdownMenuItem(text = { Text(choose("☰ Past answers", "☰ पिछले जवाब")) }, onClick = {
+                                headerMenu = false; historyOpen = !historyOpen; if (historyOpen) { notebook = SopNotebookStore.list(ctx); notebookNote = "" } })
+                            DropdownMenuItem(text = { Text(choose("📚 Guides on this phone", "📚 फ़ोन की गाइड")) }, onClick = { headerMenu = false; onGuides() })
+                        }
+                    }
                 }
                 HorizontalDivider()
                 if (historyOpen) {
@@ -228,13 +239,16 @@ fun ArogyaSopNavigatorDialog(
                                 choose("Which family planning methods can I discuss after delivery?", "डिलीवरी के बाद परिवार नियोजन के कौन से तरीके बता सकती हूँ?"),
                                 choose("A child has fever and fast breathing. What should I do?", "बच्चे को बुखार है और साँस तेज़ चल रही है। क्या करूँ?")
                             )
-                            val picks = remember(state.statement.isBlank()) {
+                            val picks = remember(state.statement.isBlank(), state.samplesRound) {
                                 // A fresh random pair each time the screen opens or a new chat starts, never the pair shown just before.
                                 val fresh = prompts.indices.filter { it !in SopSampleMemory.last }.shuffled().take(2)
                                 SopSampleMemory.last = fresh.toSet(); fresh
                             }
-                            if (state.typed.isBlank()) picks.map { prompts[it] }.forEach { q ->
-                                OutlinedButton(onClick = { state.typed = q }, modifier = Modifier.fillMaxWidth()) { Text(q) }
+                            if (state.typed.isBlank()) {
+                                picks.map { prompts[it] }.forEach { q ->
+                                    OutlinedButton(onClick = { state.typed = q }, modifier = Modifier.fillMaxWidth()) { Text(q) }
+                                }
+                                TextButton(onClick = { state.samplesRound++ }) { Text(choose("↻ Other examples", "↻ दूसरे उदाहरण")) }
                             }
                         }
                         state.earlier.forEachIndexed { i, (q, r) -> item(key = "earlier_$i") { SopEarlierExchange(q, r, hindi) } }
@@ -426,7 +440,17 @@ fun SopNavSourceReader(src: SopNavSource, ai: ArogyaVisitAi?, hindi: Boolean, on
                                 pdfBusy = true; error = ""
                                 scope.launch {
                                     // 24 Nov 2026: a slow or blocked government site used to leave the button grey with no message.
-                                    try { pdfFile = kotlinx.coroutines.withTimeout(90_000) { SopNavPdfCache.download(ctx, src.url, sourceSha256) } }
+                                    try {
+                                        val (f, exact) = kotlinx.coroutines.withTimeout(90_000) { SopNavPdfCache.downloadDetailed(ctx, src.url, sourceSha256) }
+                                        pdfFile = f
+                                        if (!exact) pdfNote = tr("⚠ The website now has a newer edition of this PDF, so the page number may differ from the guide's.",
+                                            "⚠ वेबसाइट पर अब इस PDF का नया संस्करण है, इसलिए पन्ना संख्या गाइड से अलग हो सकती है।")
+                                    }
+                                    catch (e: SopNavPdfCache.WebPageNotPdf) {
+                                        // The site wants a browser (consent or bot check): hand the link to Chrome, which can download it.
+                                        ArogyaSpeakers.stopAll(); ArogyaOpenLink.open(ctx, src.url + "#page=" + (pdfPage + 1), hindi)
+                                        error = tr("The website opens this PDF only in a browser, so it was opened in Chrome. After it downloads there, tap “Use a copy saved on this phone” to keep it in the app.",
+                                            "यह वेबसाइट PDF सिर्फ़ ब्राउज़र में खोलती है, इसलिए Chrome में खोली गई। वहाँ डाउनलोड होने के बाद “फ़ोन में सेव कॉपी चुनें” दबाएँ।") }
                                     catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                                         error = tr("The guide's website did not send the PDF within 90 seconds. Try again on Wi-Fi, or use a copy saved on this phone.",
                                             "गाइड की वेबसाइट ने 90 सेकंड में PDF नहीं भेजी। Wi-Fi पर फिर कोशिश करें, या फ़ोन में सेव कॉपी चुनें।") }
@@ -452,12 +476,16 @@ fun SopNavSourceReader(src: SopNavSource, ai: ArogyaVisitAi?, hindi: Boolean, on
                             pdfImage?.let { Image(it.asImageBitmap(), contentDescription = "PDF page ${pdfPage + 1}", modifier = Modifier.fillMaxWidth()) }
                         }
                     }
-                    val body = sopPassageDisplay(text.ifBlank { if (src.page == null || page == src.page) src.passage else "" }, src.heading)
+                    // 28 Nov 2026 (owner: the page text appeared twice): a sentence the index repeats is shown once.
+                    val body = sopDropRepeatedSentences(sopPassageDisplay(text.ifBlank { if (src.page == null || page == src.page) src.passage else "" }, src.heading))
                     if (body.isBlank()) {
                         Text(tr("No text is indexed for this page.", "इस पन्ने का पाठ उपलब्ध नहीं है।"))
                     } else {
-                        val span = if (src.page == null || src.page == page) SopRagProvenance.rawSpan(body, sopPassageDisplay(src.highlight.ifBlank { src.passage }, src.heading))
-                            ?: SopRagProvenance.rawSpan(body, sopPassageDisplay(src.passage, src.heading).take(160).substringBeforeLast(' ')) else null
+                        // 28 Nov 2026 (phone test: the yellow highlight of the cited passage was gone): the page text is shown with
+                        // repeated sentences removed and line breaks joined, so the passage is searched in the same form.
+                        val span = if (src.page == null || src.page == page) SopRagProvenance.rawSpan(body, sopDropRepeatedSentences(sopPassageDisplay(src.highlight.ifBlank { src.passage }, src.heading)))
+                            ?: SopRagProvenance.rawSpan(body, sopDropRepeatedSentences(sopPassageDisplay(src.passage, src.heading)).take(160).substringBeforeLast(' '))
+                            ?: SopRagProvenance.rawSpan(body, sopPassageDisplay(src.highlight.ifBlank { src.passage }, src.heading)) else null
                         if (span != null) {
                             val start = span.first
                             val end = span.last + 1
@@ -568,4 +596,19 @@ private fun SopNotebookChatCard(chat: List<SopNotebook.Entry>, hindi: Boolean, o
                 Text(t("💬 Ask a follow-up on this", "💬 इसी पर आगे पूछें")) }
         }
     }
+}
+
+
+/** The page text with sentences the index repeated (headings, overlapping chunks) kept once, in their first place. */
+internal fun sopDropRepeatedSentences(text: String): String {
+    val seen = HashSet<String>()
+    val out = StringBuilder()
+    for (part in Regex("(?<=[.!?।])\\s+|\\n+").split(text)) {
+        val key = part.lowercase().replace(Regex("\\s+"), " ").trim()
+        if (key.isEmpty()) continue
+        if (key.length >= 25 && !seen.add(key)) continue
+        if (out.isNotEmpty()) out.append(' ')
+        out.append(part.trim())
+    }
+    return out.toString()
 }

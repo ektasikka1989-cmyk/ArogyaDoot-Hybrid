@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
 
 /** Upstream RagPipeline adapted for Ask SOP (V4): one planning call, E5 search, cross-encoder re-ranking to at most 3 passages, one cited answer call. */
 internal class SopOnDeviceRag(
@@ -33,7 +34,12 @@ internal class SopOnDeviceRag(
         /** 4500-token MAXIMUM (project owner, 21 Nov 2026; not a target length). [ask] clamps it to the room left in the context.
          *  Do not change without measured evidence and the project owner's approval. */
         const val ANSWER_OUTPUT_TOKENS = 4500
+        /** Time that must be left before an uncited draft is asked again (the citation check keeps its own reserve). */
+        const val UNCITED_RETRY_MIN_MS = 60_000L
         const val PLAN_OUTPUT_TOKENS = 512
+        /** Citation check: at most this long, and only when at least the reserve is left before the request deadline. */
+        const val CITE_CHECK_MAX_MS = 15_000L
+        const val CITE_CHECK_RESERVE_MS = 20_000L
         const val MAX_CONVERSATION_CHARS = SopRagConversation.MAX_WORKER_CHARS
         private val CONTROL = Regex("(?i)</?(?:start_of_turn|end_of_turn|eos|bos|pad)>|<\\|(?:end_of_turn|eot_id|im_end|endoftext)\\|>")
         private val CITES = Regex("\\[([sS]?\\p{Nd}+(?:\\s*[,;]\\s*[sS]?\\p{Nd}+)*)]")
@@ -72,6 +78,26 @@ internal class SopOnDeviceRag(
     }
 
     @Volatile private var lastInferFailed = false
+    @Volatile private var deadlineAtNs = 0L
+
+    /** Citation check (SopRagCiteCheck): marks lines whose number names a passage that does not say them. Never delays
+     *  past the request deadline: skipped when less than [CITE_CHECK_RESERVE_MS] is left, otherwise capped. */
+    private suspend fun citeChecked(answer: String, original: String, chosen: List<SopNavSource>): String {
+        if (answer.isBlank() || chosen.size < 2) return answer
+        val left = (deadlineAtNs - System.nanoTime()) / 1_000_000
+        if (deadlineAtNs == 0L || left < CITE_CHECK_RESERVE_MS) { trace("rag cite_check skipped leftMs=$left"); return answer }
+        val t0 = System.nanoTime()
+        val r = try {
+            // 28 Nov 2026 (phone log: a 15 s cap took 35 s): the re-ranker runs native code that a timeout cannot stop, so it
+            // runs on its own and the answer is shown when the cap is reached; a late result is dropped.
+            val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).async {
+                SopRagCiteCheck.check(answer, original, chosen.map(SopRagAnswer::text), rerank)
+            }
+            withTimeoutOrNull(minOf(CITE_CHECK_MAX_MS, left - CITE_CHECK_RESERVE_MS / 2)) { job.await() }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { trace("rag cite_check failed type=${e.javaClass.simpleName}"); null }
+        trace("rag cite_check statements=${r?.checked ?: -1} marked=${r?.flags?.size ?: 0} margins=${r?.flags?.joinToString(",") { "%.1f".format(java.util.Locale.US, it.margin) }.orEmpty()} ms=${(System.nanoTime() - t0) / 1_000_000}")
+        return r?.text ?: answer
+    }
     private suspend fun ask(stage: String, prompt: String, requested: Int, inputTokens: Int? = null): String? {
         currentCoroutineContext().ensureActive()
         val estimate = inputTokens ?: SopRagTokens.estimate(prompt)
@@ -92,6 +118,7 @@ internal class SopOnDeviceRag(
     suspend fun search(plan: SopNavPlan, turns: List<SopClarificationTurn>, attachment: String): SopNavResults {
         var completedSources = emptyList<SopNavSource>()
         val started = System.nanoTime()
+        deadlineAtNs = started + deadlineMs * 1_000_000
         val value = withTimeoutOrNull(deadlineMs) {
             searchWithinDeadline(plan, turns, attachment) { completedSources = it }
         }
@@ -192,7 +219,18 @@ internal class SopOnDeviceRag(
         trace("rag evidence candidates=${pool.size} chosen=${chosen.size} queries=${lanes.size} weak=$weak context=${contextLimit()}")
         if (chosen.isEmpty()) return result("insufficient",displayed)
         calls++
-        val raw=ask("answer",SopRagAnswer.prompt(original,told,chosen),ANSWER_OUTPUT_TOKENS)
+        val answerPrompt=SopRagAnswer.prompt(original,told,chosen)
+        var raw=ask("answer",answerPrompt,ANSWER_OUTPUT_TOKENS)?.let { SopRagAnswer.normalizeCitations(it,chosen.size) }
+        // 28 Nov 2026: a draft with no passage number at all is never shown (it is not grounded). When there is time,
+        // the model is asked once more, with one line reminding it of the numbering rule; same passages, same budget.
+        val leftForRetry=(deadlineAtNs - System.nanoTime()) / 1_000_000
+        if (raw!=null && SopRagDecision.cited(raw).none { it in 1..chosen.size } && !SopRagDecision.tags(raw).notFound
+            && deadlineAtNs!=0L && leftForRetry > UNCITED_RETRY_MIN_MS) {
+            trace("rag answer_retry reason=uncited leftMs=$leftForRetry")
+            calls++
+            ask("answer_retry",answerPrompt+"\n\n"+SopRagAnswer.UNCITED_RETRY_LINE,ANSWER_OUTPUT_TOKENS)?.let { SopRagAnswer.normalizeCitations(it,chosen.size) }
+                ?.takeIf { r -> SopRagDecision.cited(r).any { it in 1..chosen.size } }?.let { raw=it }
+        }
         val timedOut=raw==null && lastInferFailed
         // 23 Nov 2026: the ACTION line (prompt rule 10) is taken off before the citation checks and shown as a strip.
         val (action,drafted)=SopRagAnswer.splitAction(raw?.let(SopRagAnswer::trimLoop).orEmpty())
@@ -206,9 +244,11 @@ internal class SopOnDeviceRag(
         val lines=chosen.map { it.passage }
         val missing=SopRagClarify.need(original,said,plan.facts,lines)
         val asked=turns.map { it.questions.trim() }.filter { it.isNotBlank() }
-        val d=SopRagDecision.decide(drafted,original,chosen,missing,SopRagClarify.fixedQuestion(original,missing.dimensions),
+        val d0=SopRagDecision.decide(drafted,original,chosen,missing,SopRagClarify.fixedQuestion(original,missing.dimensions),
             SopRagClarify.conditionChoices(lines,missing.dimensions),uncovered,asked)
-        trace("rag decision kind=${d.kind} why=${d.why} asked=${asked.size}")
+        trace("rag decision kind=${d0.kind} why=${d0.why} asked=${asked.size}")
+        // 27 Nov 2026 (owner decision): wrong passage numbers are marked "(not in [1]; see [2])", never changed or removed.
+        val d=if (d0.answer.isNotBlank()) d0.copy(answer=citeChecked(d0.answer,original,chosen)) else d0
         return (when (d.kind) {
             SopRagDecision.Kind.INSUFFICIENT_EVIDENCE -> result("insufficient",displayed,evidenceCount=chosen.size,cards=cards,uncovered=uncovered)
             SopRagDecision.Kind.TECHNICAL_FAILURE -> result("sources",displayed,evidenceCount=chosen.size,cards=cards,uncovered=uncovered)  // uncited draft

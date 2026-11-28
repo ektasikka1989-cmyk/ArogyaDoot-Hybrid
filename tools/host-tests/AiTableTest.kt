@@ -40,7 +40,7 @@ fun main() {
     val glimmerShown = ArogyaAiTable.rows(full.copy(cloudText = "Muse Glimmer 30B (Together AI)"), false)
     a(glimmerShown[1].cloud == "Muse Glimmer 30B (Together AI)", "Glimmer shown with Together key")
     // 5. Count row has both engines; read-aloud is phone-only; check-online is cloud-only.
-    a(rows[6].phone == "Gemma 3n vision (estimate) + taps" && rows[6].cloud == "—" && !rows[6].cloudOk, "count row engines: '${rows[6].phone}' / '${rows[6].cloud}'")
+    a(rows[6].phone == "Gemini Nano vision (estimate) + taps" && rows[6].cloud == "—" && !rows[6].cloudOk, "count row engines: '${rows[6].phone}' / '${rows[6].cloud}'")
     a(rows[9].cloud == "—" && rows[9].active == 0, "read-aloud is phone-only, phone active")
     a(rows[4].cloud == "—" && !rows[4].cloudOk && rows[4].active == 0 && rows[4].safety.contains("never go online"), "card photo is phone-only, names never online")
     a(rows[3].phone == "—" && !rows[3].phoneOk && rows[3].cloud == "Qwen3.8 27B — Groq + official GoI websites (allowlist)" && rows[3].cloudOk,
@@ -53,7 +53,7 @@ fun main() {
     a(hi[0].phone == "Whisper (on-device)", "product names stay English in Hindi mode")
     // 7. PDF text shape.
     val pdf = ArogyaAiTable.pdfText(rows, full, 68, "Guide v2", false)
-    a(pdf.lines().any { it.contains("Feature") && it.contains("Phone (offline)") && it.contains("Groq cloud (online)") && it.contains("Safety check") }, "PDF header has all 4 columns")
+    a(pdf.lines().any { it.contains("Feature") && it.contains("Phone (offline)") && it.contains("Gemini cloud (online)") && it.contains("Safety check") }, "PDF header has all 4 columns")
     a(rows.all { pdf.contains(it.feature) }, "PDF names all 10 features")
     a(pdf.contains("▶") && pdf.contains("Guide v2") && pdf.contains("68 official guides"), "PDF marks active + guide count")
     a(pdf.contains("Fixed government rules, not AI") && pdf.contains("Privacy:") && !pdf.contains("Muse Code"), "PDF rules + privacy, no Muse Code credit + footer")
