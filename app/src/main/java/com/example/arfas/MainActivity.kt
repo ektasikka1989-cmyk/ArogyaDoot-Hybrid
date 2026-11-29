@@ -294,6 +294,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ArogyaNetWatch.register(applicationContext)
+        handleSopEvalIntent(intent)
         // BuildHybridAI 2026: Firebase AI Logic (Gemini Nano + cloud Gemini), then a one-time self-test in the app log.
         // The self-test (three Gemini Nano answers + one cloud answer) runs once per installed version, not at every start,
         // so it does not use the phone's AICore quota, battery or the cloud quota each time the app opens.
@@ -589,7 +590,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (groqKeyConfigured) testGroqConnection()
+        // BuildHybridAI build: no cloud call at start-up (it would spend Firebase quota on every launch); the
+        // Settings button "Test Gemini (cloud)" runs the real check.
+        if (ArogyaFlags.googleHybrid) { if (groqKeyConfigured) groqStatusText = "Firebase ready — press Test to check the cloud" }
+        else if (groqKeyConfigured) testGroqConnection()
 
         // AR rendering stays idle until an explicit user localization request or
         // manual placement creates a marker. The camera itself remains continuously
@@ -815,6 +819,40 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         // AndroLLM ownership: the foreground service owns microphone/TTS lifetime.
         // Activity backgrounding must not create, stop or restart a second voice stack.
+    }
+
+    /**
+     * 28 Nov 2026 (debug builds only): tools/eval/hybrid_sop/run_eval.py starts the Ask SOP question-file run with
+     *   adb shell am start -n com.arogyadoot.hybrid/com.example.arfas.MainActivity --ez arogya_sop_eval true --ez arogya_cloud_first false
+     * Same run as the Advanced (testing) button; the screen stays on until it ends.
+     */
+    private var sopEvalJob: Job? = null
+    private fun handleSopEvalIntent(i: android.content.Intent?) {
+        if (!BuildConfig.DEBUG || i?.getBooleanExtra("arogya_sop_eval", false) != true || sopEvalJob?.isActive == true) return
+        val cloudFirst = i.getBooleanExtra("arogya_cloud_first", false)
+        ArogyaFlags.sopPerProblem = i.getBooleanExtra("arogya_per_problem", false)
+        ArogyaFlags.sopAnswerFromShortlist = i.getBooleanExtra("arogya_answer_all", true)
+        ArogyaFlags.sopPromptV2 = i.getBooleanExtra("arogya_prompt_v2", true)
+        ArogyaFlags.sopSickCheck = i.getBooleanExtra("arogya_sick_check", true)
+        ArogyaFlags.sopPrefetch = i.getBooleanExtra("arogya_prefetch", true)
+        i.removeExtra("arogya_sop_eval")
+        sopEvalJob = lifecycleScope.launch {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            try {
+                delay(8000)   // Firebase, the guide and the search models finish loading first
+                ArogyaCloud.setCloudFirst(applicationContext, cloudFirst)
+                Log.i(TAG, "AROGYA_SOP_EVAL_INTENT cloudFirst=$cloudFirst perProblem=${ArogyaFlags.sopPerProblem} answerAll=${ArogyaFlags.sopAnswerFromShortlist} promptV2=${ArogyaFlags.sopPromptV2} sickCheck=${ArogyaFlags.sopSickCheck} prefetch=${ArogyaFlags.sopPrefetch}")
+                val dir = getExternalFilesDir(null) ?: filesDir
+                ArogyaBenchmark.runSopFile(arogyaVisitAi, dir) { line -> Log.i(TAG, "AROGYA_SOP_EVAL_PROGRESS $line") }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "AROGYA_SOP_EVAL_FAILED ${e.message}") }
+            finally { window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleSopEvalIntent(intent)
     }
 
     override fun onResume() {
@@ -1548,6 +1586,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun testGroqConnection() {
+        if (ArogyaFlags.googleHybrid) {
+            // BuildHybridAI build: the online engine is Gemini through Firebase AI Logic (no Groq key). Test it for real.
+            if (!ArogyaFirebaseHybrid.isReady()) { groqStatusText = "Firebase is not set up in this build"; return }
+            groqStatusText = "Testing…"
+            lifecycleScope.launch(Dispatchers.IO) {
+                val r = runCatching { kotlinx.coroutines.withTimeoutOrNull(ArogyaVisitAi.HYBRID_CLOUD_DEADLINE_MS) {
+                    ArogyaFirebaseHybrid.generate("Reply with the single word OK.", ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, 256) } ?: error("no reply within 60 s") }
+                withContext(Dispatchers.Main) {
+                    groqStatusText = r.fold({ "Connected — Gemini ${ArogyaFirebaseHybrid.cloudModel()} via Firebase · ${it.ms} ms" },
+                        { "Connection test failed: " + (it.message ?: it.javaClass.simpleName).take(120) })
+                }
+            }
+            return
+        }
         if (!groqKeyConfigured) {
             groqStatusText = "No API key configured"
             return

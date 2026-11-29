@@ -120,6 +120,52 @@ object ArogyaBenchmark {
         return done
     }
 
+    const val SOP_EVAL_QUESTIONS = "sop_eval_questions.txt"
+    const val SOP_EVAL_ANSWERS = "sop_eval_answers.jsonl"
+
+    /**
+     * 28 Nov 2026: the same kind of run for the Ask SOP screen's own engine ([ArogyaVisitAi.sopNavigate], the call the
+     * Ask SOP screen makes; [runFile] uses the older chat path). One question per line in [SOP_EVAL_QUESTIONS]; for every
+     * question one JSON line in [SOP_EVAL_ANSWERS] with the status, ACTION, engine, the full answer and, numbered as in
+     * the answer, every passage given to the model (title, page, chunk id, text) — so each citation can be checked
+     * against the text it names. Written after every question. Uses the app's current Local first / Cloud first setting.
+     */
+    suspend fun runSopFile(ai: ArogyaVisitAi, dir: java.io.File, onEvent: (String) -> Unit): Int {
+        val qFile = java.io.File(dir, SOP_EVAL_QUESTIONS)
+        if (!qFile.exists()) { onEvent("No ${qFile.absolutePath} — push it with adb first"); return 0 }
+        val questions = qFile.readLines(Charsets.UTF_8).map { it.trim().removePrefix("\uFEFF") }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        val out = java.io.File(dir, SOP_EVAL_ANSWERS)
+        onEvent("Warming up… ${questions.size} questions")
+        runCatching { ai.warmUp() }
+        Log.i(TAG, "AROGYA_SOP_EVAL_START n=${questions.size}")
+        var done = 0
+        questions.forEachIndexed { i, q ->
+            onEvent("${i + 1}/${questions.size}: ${q.take(60)}")
+            val t = System.currentTimeMillis()
+            val json = org.json.JSONObject().put("n", i + 1).put("q", q)
+            try {
+                val r = ai.sopNavigate(SopNavPlan(q))
+                val shown = r.cards.map { it.source }.ifEmpty { r.groups.flatMap { it.passages } }
+                json.put("status", r.status).put("action", r.action).put("by", r.answeredBy).put("ms", System.currentTimeMillis() - t)
+                    .put("answer", r.answer).put("evidence", r.answerEvidenceCount ?: -1)
+                    .put("passages", org.json.JSONArray(shown.mapIndexed { k, s -> org.json.JSONObject().put("n", k + 1).put("title", s.title)
+                        .put("page", s.page ?: -1).put("chunk", s.chunkId).put("heading", s.heading).put("text", s.passage) }))
+                // 29 Nov 2026: one problem at a time - each problem's pages, answer, status and time (the working notebook).
+                SopLive.work?.takeIf { it.statement == q && it.problems.isNotEmpty() }?.let { w ->
+                    json.put("problems", SopProblemAnswers.toJson(w).getJSONArray("problems")).put("per_problem", true)
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                json.put("error", "${e.javaClass.simpleName}: ${e.message?.take(200)}").put("ms", System.currentTimeMillis() - t)
+            }
+            runCatching { out.appendText(json.toString() + "\n", Charsets.UTF_8) }
+            Log.i(TAG, "AROGYA_SOP_EVAL_END n=${i + 1} status=${json.optString("status")} ms=${json.optLong("ms")} error=${json.optString("error")}")
+            done++
+        }
+        Log.i(TAG, "AROGYA_SOP_EVAL_DONE n=$done file=${out.absolutePath}")
+        onEvent("Done: $done answers in ${out.absolutePath}")
+        return done
+    }
+
     /** 3-question foreground speed check (one chat, same visit). See [SPEEDCHECK_QUESTIONS]. */
     suspend fun runSpeedCheck(ai: ArogyaVisitAi, onEvent: (String) -> Unit): List<Row> {
         onEvent("Warming up…")

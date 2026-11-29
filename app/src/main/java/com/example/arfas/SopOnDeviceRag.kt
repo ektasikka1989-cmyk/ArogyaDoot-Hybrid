@@ -6,10 +6,11 @@ package com.example.arfas
 
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.async
 
 /** Upstream RagPipeline adapted for Ask SOP (V4): one planning call, E5 search, cross-encoder re-ranking to at most 3 passages, one cited answer call. */
 internal class SopOnDeviceRag(
@@ -19,7 +20,27 @@ internal class SopOnDeviceRag(
     private val contextLimit: () -> Int = { 4096 },
     private val deadlineMs: Long = OUTER_DEADLINE_MS,
     /** Cross-encoder logits for (question, passage) pairs, or null when the re-ranker is not ready (lane order is kept). */
-    private val rerank: suspend (List<Pair<String, String>>) -> FloatArray? = { null }
+    private val rerank: suspend (List<Pair<String, String>>) -> FloatArray? = { null },
+    /** 29 Nov 2026 (project owner): a question with 2-3 problems is answered one problem at a time (SopProblemAnswers).
+     *  false = one combined answer, exactly as in the main ArogyaDoot app. */
+    private val perProblem: () -> Boolean = { false },
+    /** true when the answers go to the cloud: the problems are then answered at the same time instead of one by one. */
+    private val parallel: () -> Boolean = { false },
+    /** Who wrote the last answer (shown per problem in the working notebook). */
+    private val answeredBy: () -> String = { "" },
+    /** The working notebook after every step: problems, each problem's answer as it finishes, merged and final result. */
+    private val onWork: (SopProblemAnswers.Work) -> Unit = {},
+    /** The answer from the problems finished so far, after each problem (the caller keeps it if its own deadline ends first). */
+    private val onPartial: (SopNavResults) -> Unit = {},
+    /** 29 Nov 2026: one combined answer from the whole re-ranker shortlist (SopRagAnswer.SHORTLIST passages), no picking
+     *  call. false = the 23 Nov design (the model picks at most SopRagAnswer.MAX_PASSAGES of the shortlist). */
+    private val answerAll: () -> Boolean = { false },
+    /** 29 Nov 2026: the worker's own words are always searched as one more lane, not only when a planned concern's
+     *  search is weak. false = the main app's rule (only when weak). */
+    private val alwaysOwnWords: () -> Boolean = { false },
+    /** 29 Nov 2026: while the planner runs, search the worker's own words and score (question, passage) pairs for those
+     *  passages in the background ([prefetchStart]). false = everything after the planner, as in the main app. */
+    private val prefetch: () -> Boolean = { false }
 ) {
     companion object {
         // Original RagPipeline.TOP_K; never silently increase the model context.
@@ -34,12 +55,9 @@ internal class SopOnDeviceRag(
         /** 4500-token MAXIMUM (project owner, 21 Nov 2026; not a target length). [ask] clamps it to the room left in the context.
          *  Do not change without measured evidence and the project owner's approval. */
         const val ANSWER_OUTPUT_TOKENS = 4500
-        /** Time that must be left before an uncited draft is asked again (the citation check keeps its own reserve). */
-        const val UNCITED_RETRY_MIN_MS = 60_000L
         const val PLAN_OUTPUT_TOKENS = 512
-        /** Citation check: at most this long, and only when at least the reserve is left before the request deadline. */
-        const val CITE_CHECK_MAX_MS = 15_000L
-        const val CITE_CHECK_RESERVE_MS = 20_000L
+        /** Pairs per background re-ranker call while the planner runs (the wait after the planner is at most one call). */
+        const val PREFETCH_PAIRS = 4
         const val MAX_CONVERSATION_CHARS = SopRagConversation.MAX_WORKER_CHARS
         private val CONTROL = Regex("(?i)</?(?:start_of_turn|end_of_turn|eos|bos|pad)>|<\\|(?:end_of_turn|eot_id|im_end|endoftext)\\|>")
         private val CITES = Regex("\\[([sS]?\\p{Nd}+(?:\\s*[,;]\\s*[sS]?\\p{Nd}+)*)]")
@@ -55,6 +73,15 @@ internal class SopOnDeviceRag(
             if (CITES.replace(line, "").any { it == '[' || it == ']' }) return null
             return matches.flatMap { it.groupValues[1].split(Regex("\\s*[,;]\\s*")) }
                 .map { SopRagLanguage.digits(it.trim().trimStart('s','S')).toIntOrNull() ?: return null }.distinct()
+        }
+        /** 29 Nov 2026: a problem not answered before the time limit is named in the question's language, never dropped. */
+        internal fun lateLine(original: String, late: List<String>): String {
+            val names = late.joinToString(", ")
+            return when {
+                Regex("[\\u0900-\\u097f]").containsMatchIn(original) -> "समय पूरा होने से इसका जवाब नहीं बन पाया: $names — इसके बारे में फिर से पूछें।"
+                SopRagLanguage.hint(original).contains("Roman Hindi") -> "Samay poora hone se iska jawab nahi ban paya: $names — iske baare mein dobara poochhein."
+                else -> "Not answered in time: $names. Please ask about it again."
+            }
         }
         internal fun workerFacts(original: String, turns: List<SopClarificationTurn>, attachment: String): String =
             listOf(original, turns.joinToString("\n") { turn ->
@@ -78,26 +105,6 @@ internal class SopOnDeviceRag(
     }
 
     @Volatile private var lastInferFailed = false
-    @Volatile private var deadlineAtNs = 0L
-
-    /** Citation check (SopRagCiteCheck): marks lines whose number names a passage that does not say them. Never delays
-     *  past the request deadline: skipped when less than [CITE_CHECK_RESERVE_MS] is left, otherwise capped. */
-    private suspend fun citeChecked(answer: String, original: String, chosen: List<SopNavSource>): String {
-        if (answer.isBlank() || chosen.size < 2) return answer
-        val left = (deadlineAtNs - System.nanoTime()) / 1_000_000
-        if (deadlineAtNs == 0L || left < CITE_CHECK_RESERVE_MS) { trace("rag cite_check skipped leftMs=$left"); return answer }
-        val t0 = System.nanoTime()
-        val r = try {
-            // 28 Nov 2026 (phone log: a 15 s cap took 35 s): the re-ranker runs native code that a timeout cannot stop, so it
-            // runs on its own and the answer is shown when the cap is reached; a late result is dropped.
-            val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).async {
-                SopRagCiteCheck.check(answer, original, chosen.map(SopRagAnswer::text), rerank)
-            }
-            withTimeoutOrNull(minOf(CITE_CHECK_MAX_MS, left - CITE_CHECK_RESERVE_MS / 2)) { job.await() }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { trace("rag cite_check failed type=${e.javaClass.simpleName}"); null }
-        trace("rag cite_check statements=${r?.checked ?: -1} marked=${r?.flags?.size ?: 0} margins=${r?.flags?.joinToString(",") { "%.1f".format(java.util.Locale.US, it.margin) }.orEmpty()} ms=${(System.nanoTime() - t0) / 1_000_000}")
-        return r?.text ?: answer
-    }
     private suspend fun ask(stage: String, prompt: String, requested: Int, inputTokens: Int? = null): String? {
         currentCoroutineContext().ensureActive()
         val estimate = inputTokens ?: SopRagTokens.estimate(prompt)
@@ -115,17 +122,40 @@ internal class SopOnDeviceRag(
         return clean(raw).takeIf { it.isNotBlank() }
     }
 
+    /** One-problem-at-a-time: the answer built from the problems finished so far (returned if the deadline is reached). */
+    @Volatile private var partialResult: SopNavResults? = null
+
     suspend fun search(plan: SopNavPlan, turns: List<SopClarificationTurn>, attachment: String): SopNavResults {
         var completedSources = emptyList<SopNavSource>()
+        partialResult = null
         val started = System.nanoTime()
-        deadlineAtNs = started + deadlineMs * 1_000_000
         val value = withTimeoutOrNull(deadlineMs) {
             searchWithinDeadline(plan, turns, attachment) { completedSources = it }
         }
         currentCoroutineContext().ensureActive()
         trace("rag elapsedMs=${(System.nanoTime()-started)/1_000_000} deadline=${value == null}")
-        return value ?: deadlineResult(plan, turns, completedSources)
+        // 29 Nov 2026: with one problem at a time, problems already answered are kept when the deadline is reached.
+        return value ?: partialResult ?: deadlineResult(plan, turns, completedSources)
     }
+    /** Background search + re-ranker pairs while the planner runs (see [prefetch]). Errors only end the background work. */
+    private suspend fun prefetchStart(original: String, facts: String, stop: java.util.concurrent.atomic.AtomicBoolean,
+                                      got: (SopRetrievalLane) -> Unit): kotlinx.coroutines.Job =
+        kotlinx.coroutines.CoroutineScope(currentCoroutineContext()).launch {
+            val t = System.nanoTime()
+            val lane = try { retrieve(facts) } catch (e: CancellationException) { throw e } catch (e: Exception) { null } ?: return@launch
+            if (!lane.degraded) got(lane)   // a degraded lane is searched again later, as before
+            val q = original.trim()
+            val texts = lane.sources.take(LANE_DEPTH).filter { it.passage.isNotBlank() }.map(SopRagAnswer::rerankText).distinct()
+            var scored = 0
+            for (chunk in texts.chunked(PREFETCH_PAIRS)) {
+                if (stop.get()) break
+                val ok = try { rerank(chunk.map { q to it }) != null } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
+                if (!ok) break
+                scored += chunk.size
+            }
+            trace("rag prefetch lane=${lane.sources.size} pairs=$scored ms=${(System.nanoTime() - t) / 1_000_000}")
+        }
+
     private suspend fun searchWithinDeadline(plan: SopNavPlan, turns: List<SopClarificationTurn>, attachment: String,
                                             snapshot: (List<SopNavSource>) -> Unit): SopNavResults {
         val original = plan.original.trim()
@@ -152,10 +182,12 @@ internal class SopOnDeviceRag(
         val restricted = linkedMapOf<Pair<String,String>,SopNavSource>()
         val lanes = linkedMapOf<String,List<SopNavSource>>()
         val best = hashMapOf<String,Float>()
+        /** The worker's own words, searched while the planner ran ([prefetch]); null = not searched yet. */
+        var early: SopRetrievalLane? = null
         suspend fun fetch(q: String) {
             currentCoroutineContext().ensureActive()
             if (q.isBlank() || lanes.keys.any { norm(it)==norm(q) }) return
-            val lane = try { retrieve(q) }
+            val lane = try { early?.takeIf { q == facts } ?: retrieve(q) }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { trace("rag retrieval_failed type=${e.javaClass.simpleName}"); SopRetrievalLane(emptyList(),true) }
             degraded = degraded || lane.degraded
@@ -174,10 +206,21 @@ internal class SopOnDeviceRag(
             if (ambiguous.isNotEmpty()) lanes.replaceAll { _, rows -> rows.filterNot { SopRagRetrieval.key(it) in ambiguous } }
             snapshot((lanes.values.flatten()+restricted.values).filterNot { SopRagRetrieval.key(it) in ambiguous }.distinctBy(SopRagRetrieval::key).take(TOP_K))
         }
+        // 29 Nov 2026 (project owner: "searching the guide takes 14-32 s before any AI writes, in Cloud mode too"). The
+        // planner is a Gemini call (Nano's accelerator or the network), so the phone's CPU is idle while it runs. In that
+        // time the worker's own words are searched (the same retrieve call the app makes after the planner when a concern's
+        // search is weak) and the re-ranker reads (question, passage) pairs for those passages: chooseWithConcerns asks for
+        // exactly these pairs whenever the passages reach the pool, and gets them from the re-ranker's cache. Nothing is
+        // decided early: which lanes are used, the pool, the scores asked for and the ranking are the same code as before.
+        val stopEarly = java.util.concurrent.atomic.AtomicBoolean(false)
+        val earlyJob = if (prefetch()) prefetchStart(original, facts, stopEarly) { early = it } else null
         // Structured planning (tested on Gemma 3n E2B, 20 Nov 2026): English concern lines. The request type is
         // informational only and never routes clinical behaviour. Replies and reviewed attachment are data.
         calls++
         val plan=SopRagPlan.parse(ask("planning",SopRagPlan.prompt(original,turns.map { it.reply },attachment),PLAN_OUTPUT_TOKENS))
+        // The background work stops after its current re-ranker call (at most PREFETCH_PAIRS pairs), so search and
+        // re-ranking below never run at the same time as it.
+        stopEarly.set(true); earlyJob?.join()
         trace("rag plan parsed=${plan.parsed} scope=${plan.scope} concerns=${plan.concerns.size}")
         // The planner's "not a health question" no longer stops the search (21 Nov 2026): a misjudged real question
         // would get nothing. With no concerns the worker's own words are searched; Gemma says when nothing fits.
@@ -188,7 +231,7 @@ internal class SopOnDeviceRag(
         // The worker's own words are searched only when a concern search is weak or the plan failed. Tested as the
         // best use of the original question: added to every turn it used budget without improving coverage.
         // The lane's best E5 cosine (not its first fused passage's) decides, as before hybrid lanes (27 Nov 2026).
-        val weak=expanded.isEmpty() || expanded.any { c -> if (lanes[c].isNullOrEmpty()) true else (best[c] ?: 0f) < FALLBACK_SCORE }
+        val weak=expanded.isEmpty() || expanded.any { c -> if (lanes[c].isNullOrEmpty()) true else (best[c] ?: 0f) < FALLBACK_SCORE } || alwaysOwnWords()
         if (weak) fetch(facts)
         val refs=restricted.values.filterNot { SopRagRetrieval.key(it) in ambiguous }.take(3)
         val focus=expanded.mapNotNull { lanes[it] }
@@ -206,8 +249,84 @@ internal class SopOnDeviceRag(
         val shortlist=SopRagAnswer.chooseWithConcerns(original,emptyList(),expanded,pool,rerank,SopRagAnswer.SHORTLIST)
         // A reply to a follow-up question is passed with the question it answers, so "3 days" is not read on its own.
         val told=turns.map { t -> if (t.questions.isNotBlank()) "${t.reply.trim()} (her answer to: ${t.questions.trim()})" else t.reply }
-        var labelled=shortlist.take(SopRagAnswer.MAX_PASSAGES)
-        if (shortlist.size > SopRagAnswer.MAX_PASSAGES) {
+        // 29 Nov 2026 (project owner): two or three problems -> each problem is answered on its own, from the shortlist
+        // passages the re-ranker chose for that problem (no picking call: each call now has room for its own passages).
+        if (perProblem() && SopProblemAnswers.applies(expanded, shortlist)) {
+            val problems = SopProblemAnswers.groups(expanded, shortlist)
+            val all = SopProblemAnswers.allPages(problems)
+            val displayed = (all + refs).distinctBy(SopRagRetrieval::key)
+            snapshot(displayed)
+            trace("rag evidence candidates=${pool.size} chosen=${all.size} queries=${lanes.size} weak=$weak context=${contextLimit()} problems=${problems.size}")
+            val cards = all.mapIndexed { i, src ->
+                val owner = problems.firstOrNull { p -> p.pages.any { SopRagRetrieval.key(it) == SopRagRetrieval.key(src) } }?.name.orEmpty()
+                SopEvidenceCard(owner, src.passage.trim(), "", "", listOf(i + 1), src, true)
+            }
+            val noPage = expanded.filter { c -> problems.none { it.name == c } }
+            val lines = all.map { it.passage }
+            val missing = SopRagClarify.need(original, said, plan.facts, lines)
+            val asked = turns.map { it.questions.trim() }.filter { it.isNotBlank() }
+            val lock = Any()
+            var work = SopProblemAnswers.Work(original, System.currentTimeMillis(), problems, all, uncovered = noPage, stage = "answering")
+            fun publish(change: (SopProblemAnswers.Work) -> SopProblemAnswers.Work): SopProblemAnswers.Work {
+                val w = synchronized(lock) { work = change(work); work }
+                runCatching { onWork(w) }
+                return w
+            }
+            fun setProblem(i: Int, change: (SopProblemAnswers.Problem) -> SopProblemAnswers.Problem) =
+                publish { w -> w.copy(problems = w.problems.mapIndexed { k, p -> if (k == i) change(p) else p }) }
+            // The answer from the problems finished so far; unfinished problems are named at the end, not dropped.
+            fun build(w: SopProblemAnswers.Work): SopNavResults? {
+                val merged = SopProblemAnswers.merge(w.problems)
+                if (merged.isBlank()) return null
+                val notInSop = noPage + w.problems.filter { it.status == SopProblemAnswers.NOT_FOUND }.map { it.name }
+                val late = w.problems.filter { it.status != SopProblemAnswers.DONE && it.status != SopProblemAnswers.NOT_FOUND }.map { it.name }
+                val drafted = if (late.isEmpty()) merged else merged + "\n\n" + lateLine(original, late)
+                val action = SopProblemAnswers.mostUrgent(w.problems.filter { it.status == SopProblemAnswers.DONE }.map { it.action })
+                val d = SopRagDecision.decide(drafted, original, all, missing, SopRagClarify.fixedQuestion(original, missing.dimensions),
+                    SopRagClarify.conditionChoices(lines, missing.dimensions), notInSop, asked)
+                trace("rag decision kind=${d.kind} why=${d.why} asked=${asked.size} problems_done=${w.problems.count { it.status == SopProblemAnswers.DONE }} late=${late.size}")
+                val full = !degraded && !fallback && notInSop.isEmpty() && late.isEmpty()
+                return (when (d.kind) {
+                    SopRagDecision.Kind.INSUFFICIENT_EVIDENCE -> result("insufficient", displayed, evidenceCount = all.size, cards = cards, uncovered = notInSop)
+                    SopRagDecision.Kind.TECHNICAL_FAILURE -> result("sources", displayed, evidenceCount = all.size, cards = cards, uncovered = notInSop)
+                    SopRagDecision.Kind.SOURCE_CONFLICT -> result("conflict", displayed, d.answer, evidenceCount = all.size, cards = cards, uncovered = notInSop, conflict = d.conflict)
+                    SopRagDecision.Kind.CLARIFY -> result("clarify", displayed, d.answer, evidenceCount = all.size, cards = cards, uncovered = notInSop,
+                        followUp = d.question, followUpDimensions = d.dimensions, followUpChoices = d.choices)
+                    SopRagDecision.Kind.PARTIAL_ANSWER_WITH_QUESTION -> result("partial_clarify", displayed, d.answer, evidenceCount = all.size, cards = cards, uncovered = notInSop,
+                        followUp = d.question)
+                    SopRagDecision.Kind.ANSWER -> result(if (full) "answer" else "partial", displayed, d.answer,
+                        evidenceCount = all.size, cards = cards, uncovered = notInSop, questionLimit = d.limitReached)
+                }).copy(action = action)
+            }
+            publish { it }
+            suspend fun answerOne(i: Int) {
+                val p = problems[i]
+                setProblem(i) { it.copy(status = SopProblemAnswers.WORKING) }
+                val started = System.nanoTime()
+                calls++
+                val raw = ask("answer_p${i + 1}", SopProblemAnswers.prompt(original, told, p), ANSWER_OUTPUT_TOKENS)
+                val failed = raw == null && lastInferFailed
+                val (action, drafted) = SopRagAnswer.splitAction(raw?.let(SopRagAnswer::trimLoop).orEmpty())
+                // Tag lines (ASK / DIFFERENT / NOT FOUND) are not acted on per problem; the sentence after NOT FOUND is kept.
+                val text = SopProblemAnswers.renumber(SopRagDecision.tags(drafted).body, p, all)
+                val ok = SopProblemAnswers.cited(text)
+                val status = if (ok) SopProblemAnswers.DONE else if (failed || raw == null) SopProblemAnswers.NOT_FINISHED else SopProblemAnswers.NOT_FOUND
+                val w = setProblem(i) { it.copy(status = status, answer = if (ok) text else "", action = action,
+                    ms = (System.nanoTime() - started) / 1_000_000, by = answeredBy()) }
+                trace("rag problem n=${i + 1} status=$status chars=${text.length} ms=${(System.nanoTime() - started) / 1_000_000}")
+                build(w)?.let { partialResult = it; runCatching { onPartial(it) } }
+            }
+            if (parallel()) coroutineScope { problems.indices.forEach { i -> launch { answerOne(i) } } }
+            else for (i in problems.indices) answerOne(i)
+            val done = publish { it.copy(stage = "merged", merged = SopProblemAnswers.merge(it.problems)) }
+            val final = build(done)
+            publish { it.copy(stage = "final", finalStatus = final?.status ?: "sources", finalAnswer = final?.answer.orEmpty(),
+                action = final?.action.orEmpty(), uncovered = final?.uncovered ?: noPage) }
+            return final ?: result(if (done.problems.all { it.status == SopProblemAnswers.NOT_FINISHED }) "deadline" else "sources",
+                displayed, evidenceCount = all.size, cards = cards, uncovered = noPage)
+        }
+        var labelled=if (answerAll()) shortlist else shortlist.take(SopRagAnswer.MAX_PASSAGES)
+        if (!answerAll() && shortlist.size > SopRagAnswer.MAX_PASSAGES) {
             calls++
             val picks=SopRagAnswer.parsePick(ask("picking",SopRagAnswer.pickPrompt(original,told,shortlist.map { it.first }),SopRagAnswer.PICK_OUTPUT_TOKENS),shortlist.size)
             trace("rag pick shortlist=${shortlist.size} picked=${picks?.joinToString(",") ?: "none_kept_order"}")
@@ -219,18 +338,7 @@ internal class SopOnDeviceRag(
         trace("rag evidence candidates=${pool.size} chosen=${chosen.size} queries=${lanes.size} weak=$weak context=${contextLimit()}")
         if (chosen.isEmpty()) return result("insufficient",displayed)
         calls++
-        val answerPrompt=SopRagAnswer.prompt(original,told,chosen)
-        var raw=ask("answer",answerPrompt,ANSWER_OUTPUT_TOKENS)?.let { SopRagAnswer.normalizeCitations(it,chosen.size) }
-        // 28 Nov 2026: a draft with no passage number at all is never shown (it is not grounded). When there is time,
-        // the model is asked once more, with one line reminding it of the numbering rule; same passages, same budget.
-        val leftForRetry=(deadlineAtNs - System.nanoTime()) / 1_000_000
-        if (raw!=null && SopRagDecision.cited(raw).none { it in 1..chosen.size } && !SopRagDecision.tags(raw).notFound
-            && deadlineAtNs!=0L && leftForRetry > UNCITED_RETRY_MIN_MS) {
-            trace("rag answer_retry reason=uncited leftMs=$leftForRetry")
-            calls++
-            ask("answer_retry",answerPrompt+"\n\n"+SopRagAnswer.UNCITED_RETRY_LINE,ANSWER_OUTPUT_TOKENS)?.let { SopRagAnswer.normalizeCitations(it,chosen.size) }
-                ?.takeIf { r -> SopRagDecision.cited(r).any { it in 1..chosen.size } }?.let { raw=it }
-        }
+        val raw=ask("answer",SopRagAnswer.prompt(original,told,chosen),ANSWER_OUTPUT_TOKENS)
         val timedOut=raw==null && lastInferFailed
         // 23 Nov 2026: the ACTION line (prompt rule 10) is taken off before the citation checks and shown as a strip.
         val (action,drafted)=SopRagAnswer.splitAction(raw?.let(SopRagAnswer::trimLoop).orEmpty())
@@ -244,11 +352,9 @@ internal class SopOnDeviceRag(
         val lines=chosen.map { it.passage }
         val missing=SopRagClarify.need(original,said,plan.facts,lines)
         val asked=turns.map { it.questions.trim() }.filter { it.isNotBlank() }
-        val d0=SopRagDecision.decide(drafted,original,chosen,missing,SopRagClarify.fixedQuestion(original,missing.dimensions),
+        val d=SopRagDecision.decide(drafted,original,chosen,missing,SopRagClarify.fixedQuestion(original,missing.dimensions),
             SopRagClarify.conditionChoices(lines,missing.dimensions),uncovered,asked)
-        trace("rag decision kind=${d0.kind} why=${d0.why} asked=${asked.size}")
-        // 27 Nov 2026 (owner decision): wrong passage numbers are marked "(not in [1]; see [2])", never changed or removed.
-        val d=if (d0.answer.isNotBlank()) d0.copy(answer=citeChecked(d0.answer,original,chosen)) else d0
+        trace("rag decision kind=${d.kind} why=${d.why} asked=${asked.size}")
         return (when (d.kind) {
             SopRagDecision.Kind.INSUFFICIENT_EVIDENCE -> result("insufficient",displayed,evidenceCount=chosen.size,cards=cards,uncovered=uncovered)
             SopRagDecision.Kind.TECHNICAL_FAILURE -> result("sources",displayed,evidenceCount=chosen.size,cards=cards,uncovered=uncovered)  // uncited draft

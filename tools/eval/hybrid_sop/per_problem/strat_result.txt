@@ -1,0 +1,58 @@
+skipped (rerank not done): 0
+
+== ('multi', 'loose') n= 60 (share of questions with EVERY expected topic in the passages the model reads)
+  A. today: top 3 of shortlist (pick keeps order)      0.950
+  B. today, perfect pick: best 3 of 6                  1.000
+  C. one problem at a time: all 6                      1.000
+
+== ('multi', 'strict') n= 60 (share of questions with EVERY expected topic in the passages the model reads)
+  A. today: top 3 of shortlist (pick keeps order)      0.933
+  B. today, perfect pick: best 3 of 6                  1.000
+  C. one problem at a time: all 6                      1.000
+
+== ('single', 'loose') n= 108 (share of questions with EVERY expected topic in the passages the model reads)
+  A. today: top 3 of shortlist (pick keeps order)      0.963
+  B. today, perfect pick: best 3 of 6                  0.981
+  C. one problem at a time: all 6                      0.981
+
+== ('single', 'strict') n= 108 (share of questions with EVERY expected topic in the passages the model reads)
+  A. today: top 3 of shortlist (pick keeps order)      0.944
+  B. today, perfect pick: best 3 of 6                  0.981
+  C. one problem at a time: all 6                      0.981
+
+36-question detail (strict): top3 / best3 / all6
+  1c 1.00 1.00 1.00 | Bacche ko khansi hai aur saans tez chal rahi hai. Kaunsi gui
+  2c 1.00 1.00 1.00 | बच्चा दूध नहीं पी रहा है और बहुत सुस्त लग रहा है।
+  1c 1.00 1.00 1.00 | A two-year-old child has loose motions. Which official guide
+  1c 1.00 1.00 1.00 | Pregnant lady ko chakkar aa raha hai. Iske liye ASHA guideli
+  1c 1.00 1.00 1.00 | डिलीवरी के बाद माँ को बहुत ज्यादा खून आ रहा है। संबंधित निर्
+  1c 0.00 1.00 1.00 | Bacche ke sharir par khujli hai, raat ko zyada hoti hai. Gui
+  3c 1.00 1.00 1.00 | 2 saal ke bacche ko khansi hai, saans tez hai aur loose moti
+  3c 1.00 1.00 1.00 | बच्चे को बुखार है, उल्टी हो रही है और वह दूध भी नहीं पी रहा।
+  3c 1.00 1.00 1.00 | A five-day-old baby is not feeding properly, appears unusual
+  3c 1.00 1.00 1.00 | Pregnant mahila ko chakkar aa raha hai, bahut kamzori hai au
+  2c 1.00 1.00 1.00 | बच्चा बहुत कमजोर लग रहा है, खाना नहीं खा रहा और वजन भी कम बत
+  2c 1.00 1.00 1.00 | A newborn is breathing rapidly and is not feeding well. Loca
+  2c 0.50 1.00 1.00 | Baby 5 din ka hai aur peela lag raha hai, maa ko delivery ke
+  3c 1.00 1.00 1.00 | माँ को डिलीवरी के बाद बुखार है, बच्चा दूध नहीं पी रहा और मुझ
+  3c 1.00 1.00 1.00 | A newborn is feeding poorly, the mother feels weak after del
+  3c 1.00 1.00 1.00 | Ek ghar mein bacche ko loose motion hai, maa pregnant hai au
+  2c 1.00 1.00 1.00 | बच्चे का टीका छूट गया है और माँ के प्रसव के बाद की विजिट भी 
+  3c 1.00 1.00 1.00 | I need newborn danger-sign guidance, postnatal mother visit 
+  1c 1.00 1.00 1.00 | Ghar visit kar liya, ab ASHA diary mein kya likhna hai?
+  1c 1.00 1.00 1.00 | गर्भवती महिला की घर पर विजिट करने के बाद कौन सा रजिस्टर भरना
+  1c 1.00 1.00 1.00 | Where can I find instructions for completing Column F in the
+  2c 1.00 1.00 1.00 | HBNC visit mein ASHA ko kya kya record karna hai aur form ka
+  1c 1.00 1.00 1.00 | टीकाकरण के लिए ड्यू लिस्ट कैसे तैयार करनी है? सरकारी निर्देश
+  2c 0.50 1.00 1.00 | Find the official instructions for documenting a completed h
+  1c 1.00 1.00 1.00 | Bacche ka tika chhoot gaya. Ab kaunsi guideline dekhni hai?
+  1c 1.00 1.00 1.00 | दो महीने के बच्चे का टीका समय पर नहीं लगा। छूटे हुए टीके से 
+  1c 1.00 1.00 1.00 | Show the official ASHA or immunisation-worker guidance on co
+  1c 1.00 1.00 1.00 | ASHA ko gaon mein TB patient ki follow-up ke liye kaunsi gui
+  2c 1.00 1.00 1.00 | Bacche ko bukhar nahi hai, lekin doodh nahi pee raha aur sus
+  2c 1.00 1.00 1.00 | महिला को खून की कमी है या नहीं पता नहीं, लेकिन चक्कर आते हैं
+  2c 1.00 1.00 1.00 | Baccha 1 saal ka hai... nahi, 8 mahine ka hai. Usko khansi a
+  1c 1.00 1.00 1.00 | The mother says the newborn is not crying, but I do not know
+  1c 1.00 1.00 1.00 | Madam, baccha bahut sust hai. Samajh nahi aa raha kaunsi gui
+  1c 1.00 1.00 1.00 | रात में घर के सभी लोगों को खुजली होती है। इस बारे में आशा गा
+  3c 0.67 1.00 1.00 | Ek patient ne TB ki dawa beech mein chhod di, aur mujhe foll

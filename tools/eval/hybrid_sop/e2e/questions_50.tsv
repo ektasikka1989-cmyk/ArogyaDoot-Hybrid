@@ -1,0 +1,51 @@
+id	lang	kind	question
+N01	en	single	A 6 month old baby has had diarrhoea for 2 days. How do I give ORS and zinc?
+N02	en	single	What are the danger signs in a newborn that need immediate referral?
+N03	en	single	A pregnant woman in her 7th month has severe headache and blurred vision. What should I do?
+N04	en	single	How many IFA tablets should a pregnant woman take and for how long?
+N05	en	single	When should a newborn be given the first breastfeed after birth?
+N06	en	single	A child aged 2 years has a cough for 3 weeks and is losing weight. What should I do?
+N07	en	single	How do I identify a low birth weight baby during a home visit?
+N08	en	single	What should I advise a mother about keeping the newborn warm?
+N09	en	single	What is the schedule of home visits after a home delivery?
+N10	en	single	How do I check a child for severe acute malnutrition using MUAC?
+N11	en	multi	A 1 year old child has high fever and convulsions and is not eating. What should I do?
+N12	en	multi	A woman delivered 5 days ago. She has fever and foul smelling discharge, and the baby is not feeding well. What should I do?
+N13	en	multi	A pregnant woman has swelling of the face and hands and also has bleeding from the vagina. What should I do?
+N14	en	multi	A 3 year old child has diarrhoea with blood in the stool and sunken eyes. What should I do?
+N15	en	multi	A newborn has a red swollen umbilical cord and pus in the eyes. What do I do?
+N16	en	multi	An adolescent girl feels tired all the time and has very heavy periods. What should I advise?
+N17	en	multi	An old man has a cough for 3 weeks, fever in the evenings and blood in the sputum. What should I do?
+H01	hi	single	नवजात शिशु को पहली बार नहलाना कब चाहिए?
+H02	hi	single	गर्भवती महिला को टिटनेस का टीका कब लगना चाहिए?
+H03	hi	single	बच्चे को खसरे का टीका किस उम्र में लगता है?
+H04	hi	single	प्रसव के बाद माँ को कितने दिन तक IFA की गोलियाँ लेनी चाहिए?
+H05	hi	single	दस्त होने पर बच्चे को घर पर क्या देना चाहिए?
+H06	hi	single	बुखार वाले मरीज़ में मलेरिया की जाँच कैसे करें?
+H07	hi	single	परिवार नियोजन के लिए कौन से तरीके बता सकती हूँ?
+H08	hi	single	नवजात शिशु का वज़न कम हो तो क्या करें?
+H09	hi	multi	बच्चे को तेज़ बुखार है, साँस तेज़ चल रही है और वह दूध नहीं पी रहा। क्या करूँ?
+H10	hi	multi	गर्भवती महिला को चक्कर आते हैं और पैरों में सूजन है। क्या करना चाहिए?
+H11	hi	multi	प्रसव के बाद माँ को बहुत खून बह रहा है और उसे चक्कर आ रहे हैं। मैं क्या करूँ?
+H12	hi	multi	नवजात शिशु पीला दिख रहा है और ठीक से दूध नहीं पी रहा। क्या करें?
+H13	hi	multi	दो साल के बच्चे को दस्त और उल्टी हो रही है, और वह बहुत सुस्त है। क्या करें?
+H14	hi	multi	बच्चे का वज़न नहीं बढ़ रहा और उसे बार बार दस्त होते हैं। क्या सलाह दूँ?
+H15	hi	multi	गर्भवती महिला को तेज़ सिरदर्द है और उसे दौरे पड़े। क्या करना है?
+R01	hinglish	single	Bacche ko kitne mahine tak sirf maa ka doodh dena chahiye?
+R02	hinglish	single	Pregnant mahila ki pehli ANC checkup kab honi chahiye?
+R03	hinglish	single	Newborn ko BCG ka tika kab lagta hai?
+R04	hinglish	single	Bacche ki naal (cord) ki dekhbhal kaise karein?
+R05	hinglish	single	TB ke marij ko dawai kitne mahine tak leni hoti hai?
+R06	hinglish	single	Delivery ke baad maa ko kab tak ghar par visit karna hai?
+R07	hinglish	single	Baby ko 6 mahine ke baad kya khilana shuru karein?
+R08	hinglish	multi	Bacche ko khansi hai aur saans lete waqt pasli andar dhans rahi hai. Kya karu?
+R09	hinglish	multi	Pregnant mahila ko bukhar hai aur peshab mein jalan ho rahi hai. Kya karna chahiye?
+R10	hinglish	multi	Navjat shishu ka sharir thanda hai aur wo doodh nahi pee raha. Kya karein?
+R11	hinglish	multi	Bacche ko dast hai, aankhen dhansi hui hain aur wo paani bahut pee raha hai. Kya karu?
+R12	hinglish	multi	Delivery ke baad maa bahut udaas rehti hai aur bacche ko doodh nahi pila rahi. Kya karein?
+R13	hinglish	multi	Bacche ko bukhar hai, sharir par daane (rash) hain aur aankhen laal hain. Kya karu?
+R14	hinglish	multi	Mahila ko 9 mahine ka garbh hai, paani ki thaili phat gayi hai aur bukhar bhi hai. Kya karna hai?
+R15	hinglish	multi	Bacche ko 2 din se bukhar hai aur wo kuch kha nahi raha, aur baar baar ulti kar raha hai. Kya karein?
+N18	en	multi	A pregnant woman in her 8th month has fever with chills and her palms look very pale. What should I do?
+H16	hi	single	किशोरियों को आयरन (IFA) की गोली कितनी बार देनी चाहिए?
+R16	hinglish	multi	Bacche ko kutte ne kaat liya hai aur ghav se khoon nikal raha hai. Kya karu?

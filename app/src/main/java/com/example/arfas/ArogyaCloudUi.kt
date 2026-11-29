@@ -131,7 +131,7 @@ object ArogyaCloud {
     /** Cloud text model for form filling, or null → on-phone Llama. Call off the main thread. */
     fun textChoice(c: Context): Pair<ArogyaModelEndpoint?, String> {
         val ep = textEndpoint(c) ?: return null to ""
-        if (!online(c)) { Log.i(TAG, "AROGYA_CLOUD_SKIP offline model=${ep.model}"); return null to "" }
+        if (!online(c)) { Log.i(TAG, "AROGYA_CLOUD_SKIP offline model=${if (ArogyaFlags.googleHybrid) "gemini" else ep.model}"); return null to "" }
         val k = keyFor(c, ep); return if (k.isBlank()) null to "" else ep to k
     }
 
@@ -234,7 +234,10 @@ fun ArogyaCloudSettingsDialog(hindi: Boolean = false, onDismiss: () -> Unit) {
                         if (ArogyaFlags.googleHybrid) {
                             if (!ArogyaCloud.online(context)) return@withContext tr("No internet right now.", "अभी इंटरनेट नहीं है।")
                             return@withContext try {
-                                val r = ArogyaFirebaseHybrid.generate("Name one ORS ingredient in one sentence.", ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, 256)
+                                // 29 Nov 2026: the same 60-s limit as every cloud Gemini step.
+                                val r = kotlinx.coroutines.withTimeoutOrNull(ArogyaVisitAi.HYBRID_CLOUD_DEADLINE_MS) {
+                                    ArogyaFirebaseHybrid.generate("Name one ORS ingredient in one sentence.", ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, 256)
+                                } ?: return@withContext "✗ " + tr("No reply within 60 s.", "60 सेकंड में जवाब नहीं।")
                                 "✓ " + r.label + " · ${r.ms} ms: \"${r.text.take(40)}\""
                             } catch (e: CancellationException) { throw e } catch (e: Exception) { "✗ ${e.message?.take(160)}" }
                         }

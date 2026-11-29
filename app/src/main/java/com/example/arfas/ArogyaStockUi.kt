@@ -401,13 +401,13 @@ fun MedScanDialog(hindi: Boolean, ai: ArogyaVisitAi, items: List<StockItem>,
                 val phoneScan = ArogyaMedScan.parse(phoneOcr)
                 // Online (Cloud first, or the phone's reading is incomplete): Qwen on Groq reads the label like a person.
                 val seen = if (ArogyaPhotoVision.wanted(context, phoneScan.name.isNotBlank() && phoneScan.batch.isNotBlank() && phoneScan.expiry.isNotBlank())) {
-                    phase = tr("Qwen3 is reading the label…", "Qwen3 लेबल पढ़ रहा है…")
+                    phase = if (ArogyaFlags.googleHybrid) tr("Gemini (cloud) is reading the label…", "Gemini (क्लाउड) लेबल पढ़ रहा है…") else tr("Qwen3 is reading the label…", "Qwen3 लेबल पढ़ रहा है…")
                     ArogyaPhotoVision.transcribe(context, bmp, emptyList(), ArogyaPhotoText.Kind.MEDICINE) } else null
                 // Offline (or no cloud read): when the phone's OCR missed the name, batch or expiry, Gemma reads the
                 // label on the phone. Its text is added to the OCR (never replaces it) and the engine label says an AI read it.
                 val phoneIncomplete = phoneScan.name.isBlank() || phoneScan.batch.isBlank() || phoneScan.expiry.isBlank()
                 val gemmaText = if (seen == null && phoneIncomplete && ArogyaLocalVision.ready(ai.localModel())) {
-                    phase = tr("Gemma is reading the label on this phone…", "Gemma फ़ोन पर लेबल पढ़ रहा है…")
+                    phase = if (ArogyaFlags.googleHybrid) tr("Gemini Nano is reading the label on this phone…", "Gemini Nano फ़ोन पर लेबल पढ़ रहा है…") else tr("Gemma is reading the label on this phone…", "Gemma फ़ोन पर लेबल पढ़ रहा है…")
                     ArogyaLocalVision.readPhoto(ai.localModel(), bmp, ArogyaPhotoText.Kind.MEDICINE)
                 } else null
                 val ocr = seen ?: listOfNotNull(phoneOcr.takeIf { it.isNotBlank() }, gemmaText).joinToString("\n")

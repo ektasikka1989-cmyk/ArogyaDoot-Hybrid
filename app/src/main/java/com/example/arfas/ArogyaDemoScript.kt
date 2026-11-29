@@ -319,7 +319,10 @@ object ArogyaDemoTicks {
         "online check" -> if (hindi) "आधिकारिक वेबसाइट से दोबारा जाँच" else "Official websites double-check"
         "card text reading + extraction" -> if (hindi) "कार्ड नकल नहीं करना पड़ता" else "No copying the card by hand"
         "medicine scan" -> if (hindi) "पत्ता फ़ोटो से स्टॉक में" else "A strip photo becomes stock"
-        "SAM 3.1 count" -> if (hindi) "शेल्फ़ गिनने में मदद" else "Counting help for the shelf"
+        "SOP retrieval + cited summary" -> if (hindi) "मूल सरकारी SOP पन्ने और संदर्भ" else "Original government SOP pages with references"
+        "Hindi for the family" -> if (hindi) "परिवार हिंदी में समझा" else "The family understands in Hindi"
+        "medicine scan (online)" -> if (hindi) "पत्ता फ़ोटो से स्टॉक में" else "A strip photo becomes stock"
+        "kit count estimate", "SAM 3.1 count" -> if (hindi) "शेल्फ़ गिनने में मदद" else "Counting help for the shelf"
         "ANM message" -> if (hindi) "संदेश लिखने में मदद" else "The message writes itself"
         "family explanation" -> if (hindi) "परिवार हिंदी में समझा" else "The family understands in Hindi"
         "add person from photo" -> if (hindi) "फ़ोटो से नाम जुड़ा" else "A photo registers the newcomer"
@@ -354,8 +357,10 @@ object ArogyaDemoTicks {
     )
     data class ToolRow(val tool: Tool, val ranMs: Long, val ranCloud: Boolean?, val ran: Boolean)
 
-    private const val GEMMA = "Gemma 3n E2B (Google)"
-    private const val QWEN = "Qwen3.8 27B (Groq)"
+    // BuildHybridAI build: the same features run on Firebase AI Logic hybrid inference (Gemini Nano on the phone,
+    // cloud Gemini online); the main app keeps Gemma 3n and Qwen on Groq.
+    private val GEMMA get() = if (ArogyaFlags.googleHybrid) "Gemini Nano (Google, Firebase AI Logic)" else "Gemma 3n E2B (Google)"
+    private val QWEN get() = if (ArogyaFlags.googleHybrid) "Gemini in the cloud (Firebase AI Logic)" else "Qwen3.8 27B (Groq)"
     private const val OCR = "ML Kit text (Google)"
 
     /** Every AI feature in the app, with its real tools (as wired in ArogyaVisitAi / MetaModelApi). */
@@ -368,10 +373,11 @@ object ArogyaDemoTicks {
             "Fixed government rules", "तय सरकारी नियम", false, emptyList(), rule = true),
         Tool("ANM message draft", "ANM संदेश ड्राफ़्ट", GEMMA, GEMMA, false, QWEN, QWEN, false, listOf("ANM message")),
         Tool("Family explanation in Hindi", "परिवार को हिंदी में समझाना", GEMMA, GEMMA, false, QWEN, QWEN, false,
-            listOf("family explanation")),
+            listOf("family explanation", "Hindi for the family")),
         Tool("Guide search + cited answer", "गाइड खोज + हवाले वाला उत्तर",
-            "E5 search + reranker + $GEMMA", "E5 खोज + रीरैंकर + $GEMMA", false, QWEN, QWEN, false,
-            listOf("guide search + grounded answer", "guide follow-up", "online check")),
+            "E5 search + reranker + $GEMMA", "E5 खोज + रीरैंकर + $GEMMA", false,
+            if (ArogyaFlags.googleHybrid) "E5 search + reranker (phone) + $QWEN" else QWEN, if (ArogyaFlags.googleHybrid) "E5 खोज + रीरैंकर (फ़ोन) + $QWEN" else QWEN, false,
+            listOf("guide search + grounded answer", "guide follow-up", "online check", "SOP retrieval + cited summary")),
         Tool("Add person from a photo", "फ़ोटो से नया व्यक्ति", "$OCR + $GEMMA", "$OCR + $GEMMA", false,
             "Stays on the phone (names never leave)", "फ़ोन पर ही (नाम बाहर नहीं जाते)", false,
             listOf("add person from photo"), phoneOnly = true),
@@ -379,7 +385,7 @@ object ArogyaDemoTicks {
             "Stays on the phone (names never leave)", "फ़ोन पर ही (नाम बाहर नहीं जाते)", false,
             listOf("card text reading + extraction"), phoneOnly = true),
         Tool("Medicine scan", "दवा स्कैन", "$OCR + rules, then $GEMMA", "$OCR + नियम, फिर $GEMMA", false,
-            "$QWEN (names removed)", "$QWEN (नाम हटाकर)", false, listOf("medicine scan")),
+            "$QWEN (names removed)", "$QWEN (नाम हटाकर)", false, listOf("medicine scan", "medicine scan (online)")),
         Tool("Drug-kit count", "दवा किट गिनती", "$GEMMA estimate, confirmed by taps", "$GEMMA अनुमान, दबाकर पक्का", false,
             "—", "—", false, listOf("SAM 3.1 count", "kit count estimate")),
         Tool("Daily practice questions", "रोज़ अभ्यास के सवाल", GEMMA, GEMMA, false, QWEN, QWEN, false, listOf("daily practice")),
@@ -407,13 +413,13 @@ object ArogyaDemoTicks {
     data class Task(val task: String, val taskHi: String, val handMin: Int, val keys: List<String>)
     val tasks = listOf(
         Task("Fill the Day 7 visit form", "7वें दिन का फ़ॉर्म भरना", 10, listOf("form filling + evidence check")),
-        Task("Find official SOP passages", "सरकारी SOP के मूल पन्ने ढूँढना", 15, listOf("guide search + grounded answer")),
+        Task("Find official SOP passages", "सरकारी SOP के मूल पन्ने ढूँढना", 15, listOf("guide search + grounded answer", "SOP retrieval + cited summary")),
         Task("Copy the MCP card", "MCP कार्ड नकल करना", 10, listOf("card text reading + extraction")),
         Task("Register a new person", "नया व्यक्ति दर्ज करना", 8, listOf("add person from photo")),
         Task("Write the ANM message", "ANM संदेश लिखना", 5, listOf("ANM message")),
-        Task("Prepare the family explanation", "परिवार के लिए समझाना तैयार करना", 5, listOf("family explanation")),
-        Task("Enter new stock", "नया स्टॉक दर्ज करना", 3, listOf("medicine scan")),
-        Task("Count the drug kit", "दवा किट गिनना", 5, listOf("SAM 3.1 count"))
+        Task("Prepare the family explanation", "परिवार के लिए समझाना तैयार करना", 5, listOf("family explanation", "Hindi for the family")),
+        Task("Enter new stock", "नया स्टॉक दर्ज करना", 3, listOf("medicine scan", "medicine scan (online)")),
+        Task("Count the drug kit", "दवा किट गिनना", 5, listOf("SAM 3.1 count", "kit count estimate"))
     )
     data class Impact(val task: Task, val todayMs: Long, val todayCloud: Boolean?, val onlineMs: Long, val offlineMs: Long)
 

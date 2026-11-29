@@ -243,6 +243,21 @@ private fun ArogyaAiAdvancedDialog(hindi: Boolean, ai: ArogyaVisitAi, onDismiss:
                 }
             }, modifier = Modifier.fillMaxWidth(), enabled = !benchBusy) { Text(if (evalBusy) tr("Stop question-file run", "प्रश्न-फ़ाइल रन रोकें") else tr("Run question file (eval_questions.txt)", "प्रश्न-फ़ाइल चलाएँ (eval_questions.txt)")) }
             if (evalLog.isNotBlank()) Text(evalLog.trim(), style = MaterialTheme.typography.bodySmall)
+            // 28 Nov 2026: Ask SOP engine run (the Ask SOP screen's own path) from sop_eval_questions.txt.
+            var sopEvalBusy by remember { mutableStateOf(false) }
+            var sopEvalLog by remember { mutableStateOf("") }
+            OutlinedButton(onClick = {
+                if (sopEvalBusy) { ai.cancel(); return@OutlinedButton }
+                sopEvalBusy = true; sopEvalLog = ""; view.keepScreenOn = true
+                benchScope.launch {
+                    try {
+                        val dir = context.getExternalFilesDir(null) ?: context.filesDir
+                        ArogyaBenchmark.runSopFile(ai, dir) { line -> sopEvalLog = (sopEvalLog + "\n" + line).takeLast(1500) }
+                    } catch (e: CancellationException) { sopEvalLog += "\nStopped" }
+                    finally { sopEvalBusy = false; view.keepScreenOn = false }
+                }
+            }, modifier = Modifier.fillMaxWidth(), enabled = !benchBusy && !evalBusy) { Text(if (sopEvalBusy) tr("Stop Ask SOP question run", "Ask SOP प्रश्न रन रोकें") else tr("Run Ask SOP question file (sop_eval_questions.txt)", "Ask SOP प्रश्न फ़ाइल चलाएँ")) }
+            if (sopEvalLog.isNotBlank()) Text(sopEvalLog.trim(), style = MaterialTheme.typography.bodySmall)
             var prof by remember { mutableStateOf(ArogyaFlags.r1Profile) }
             var fuCtx by remember { mutableStateOf(ArogyaFlags.sopFollowUpContext) }
             var salvFirst by remember { mutableStateOf(ArogyaFlags.salvageBeforeRecovery) }
@@ -257,6 +272,20 @@ private fun ArogyaAiAdvancedDialog(hindi: Boolean, ai: ArogyaVisitAi, onDismiss:
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = fuCtx, onClick = { fuCtx = !fuCtx; ArogyaFlags.sopFollowUpContext = fuCtx }, label = { Text(tr("Follow-up ctx", "फ़ॉलो-अप")) })
                 FilterChip(selected = salvFirst, onClick = { salvFirst = !salvFirst; ArogyaFlags.salvageBeforeRecovery = salvFirst }, label = { Text(tr("Salvage 1st", "सैल्वेज पहले")) })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                var perProblem by remember { mutableStateOf(ArogyaFlags.sopPerProblem) }
+                FilterChip(selected = perProblem, onClick = { perProblem = !perProblem; ArogyaFlags.sopPerProblem = perProblem }, label = { Text(tr("Ask SOP: one problem at a time", "SOP: एक-एक समस्या")) })
+                var fromShortlist by remember { mutableStateOf(ArogyaFlags.sopAnswerFromShortlist) }
+                FilterChip(selected = fromShortlist, onClick = { fromShortlist = !fromShortlist; ArogyaFlags.sopAnswerFromShortlist = fromShortlist }, label = { Text(tr("SOP: all 6 pages", "SOP: सभी 6 पन्ने")) })
+                var promptV2 by remember { mutableStateOf(ArogyaFlags.sopPromptV2) }
+                FilterChip(selected = promptV2, onClick = { promptV2 = !promptV2; ArogyaFlags.sopPromptV2 = promptV2 }, label = { Text(tr("SOP prompt v2", "SOP प्रॉम्प्ट v2")) })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                var sickCheck by remember { mutableStateOf(ArogyaFlags.sopSickCheck) }
+                FilterChip(selected = sickCheck, onClick = { sickCheck = !sickCheck; ArogyaFlags.sopSickCheck = sickCheck }, label = { Text(tr("SOP: sick-now check", "SOP: अभी बीमार जाँच")) })
+                var prefetch by remember { mutableStateOf(ArogyaFlags.sopPrefetch) }
+                FilterChip(selected = prefetch, onClick = { prefetch = !prefetch; ArogyaFlags.sopPrefetch = prefetch }, label = { Text(tr("SOP: search during planning", "SOP: योजना के साथ खोज")) })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = b2048, onClick = { b2048 = !b2048; ArogyaFlags.llamaBatch2048 = b2048 }, label = { Text(tr("Batch 2048*", "बैच 2048*")) })

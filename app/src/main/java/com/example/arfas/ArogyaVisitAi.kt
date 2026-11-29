@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
@@ -68,6 +70,74 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     @Volatile var cloudChoice: (() -> ArogyaCloudChoice)? = null
 
     /**
+     * 29 Nov 2026 (project owner, phone tests: MCP card reading and "Explain in Hindi" each took about 3 minutes; "fix it
+     * for every feature, online and offline"). Every Gemini request of the hybrid build goes through here, with three guards:
+     *  - a time box per step ([stepLimitMs]): cloud Gemini normally answers in seconds, so a cloud step that has not finished
+     *    in HYBRID_CLOUD_DEADLINE_MS is given up and the next step runs; a phone step gets PHONE_TEXT_STEP_MS (fixed-format
+     *    and JSON extraction PHONE_JSON_STEP_MS). Before, a step could wait 3 to 5 minutes;
+     *  - an early stop ([ArogyaStreamStop.done]): a JSON reply ends as soon as the JSON is complete, a fixed-line reply after its
+     *    last line, any reply at a repetition loop (the text before it is kept). Before, a reply that rambled on ran to the
+     *    4000-token limit, which is about 3 minutes on Gemini Nano;
+     *  - a reply cut by the time box keeps what is complete (JSON elements, whole lines; [ArogyaStreamStop.salvage]); a cut
+     *    free-text reply is not used (no half sentences). The feature's own checks still run on whatever is kept.
+     * Token budgets, prompts and checks are unchanged.
+     */
+    private suspend fun hybridGenerate(prompt: String, mode: ArogyaHybridPolicy.Mode, deviceTokens: Int, cloudTokens: Int,
+                                       format: ArogyaStreamStop.Format, endLabel: String, limitMs: Long,
+                                       onPartial: ((String) -> Unit)? = null): ArogyaFirebaseHybrid.Reply? {
+        val sb = StringBuilder(); var src = ""
+        val t = System.currentTimeMillis()
+        val r = try {
+            withTimeoutOrNull(limitMs.coerceAtLeast(MIN_STEP_MS)) {
+                ArogyaFirebaseHybrid.generate(prompt, mode, deviceTokens,
+                    onPartial = { piece -> synchronized(sb) { sb.append(piece) }; onPartial?.invoke(piece) },
+                    stop = { s -> ArogyaStreamStop.done(s, format, endLabel) }, cloudOutputTokens = cloudTokens,
+                    onSource = { src = it })
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "AROGYA_HYBRID_STEP mode=$mode failed ${e.message?.take(120)}"); return null }
+        if (r != null) return if (format == ArogyaStreamStop.Format.JSON) r else r.copy(text = SopRagAnswer.trimLoop(r.text))
+        val part = synchronized(sb) { sb.toString() }
+        val kept = ArogyaStreamStop.salvage(part, format)
+        Log.i(TAG, "AROGYA_HYBRID_TIMEBOX mode=$mode limitMs=$limitMs chars=${part.length} kept=${kept?.length ?: 0}")
+        val onDevice = src.contains("DEVICE", true) || mode == ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE
+        return kept?.let { ArogyaFirebaseHybrid.Reply(it, onDevice, System.currentTimeMillis() - t, src) }
+    }
+
+    /** Time box of one step: cloud steps HYBRID_CLOUD_DEADLINE_MS; phone steps by the reply's shape (see hybridGenerate). */
+    private fun stepLimitMs(feature: String, mode: ArogyaHybridPolicy.Mode, online: Boolean, format: ArogyaStreamStop.Format): Long {
+        val cloudStep = mode == ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD || (mode == ArogyaHybridPolicy.Mode.PREFER_IN_CLOUD && online)
+        return when {
+            cloudStep -> HYBRID_CLOUD_DEADLINE_MS
+            feature == "card_read" -> CARD_PHONE_MS
+            feature == "sop_translate" -> TRANSLATE_LIMIT_MS
+            format != ArogyaStreamStop.Format.TEXT -> PHONE_JSON_STEP_MS
+            else -> PHONE_TEXT_STEP_MS
+        }
+    }
+
+    /** The reply shape each feature's prompt asks for (so the stream can stop when it is complete). */
+    private fun outputShape(feature: String): Pair<ArogyaStreamStop.Format, String> = when (feature) {
+        "card_read", "organise_notes", "finish_visit", "fill_form" -> ArogyaStreamStop.Format.JSON to ""
+        "person_extract" -> ArogyaStreamStop.Format.LINES to "FP:"          // last line of ArogyaPersonExtract.prompt
+        "medicine_scan" -> ArogyaStreamStop.Format.LINES to "QTY:"          // last line of ArogyaMedScan.prompt
+        "daily_practice" -> ArogyaStreamStop.Format.LINES to "Answer:"      // last line of ArogyaAiExtras.quizPrompt
+        "voice_stock" -> ArogyaStreamStop.Format.LINES to ""
+        else -> ArogyaStreamStop.Format.TEXT to ""
+    }
+
+    /** True in the hybrid build when Settings say Cloud first and the phone has internet (the request goes to cloud Gemini first). */
+    private suspend fun cloudFirstOnline(): Boolean = ArogyaFlags.googleHybrid &&
+        appContext?.let { ctx -> MetaOnline.hasInternet(ctx) } == true &&
+        runCatching { withContext(Dispatchers.IO) { cloudChoice?.invoke() } }.getOrNull()?.cloudFirst == true
+
+    /**
+     * 29 Nov 2026 (phone test: "Explain in Hindi" waited about 3 minutes behind the automatic "Danger signs" section). The AI lock
+     * serialises the phone model. A feature that may use the cloud does not wait for it when its request goes to cloud Gemini
+     * first (hybrid build, Cloud first, internet); otherwise it waits as before. Patient-photo features keep the lock always.
+     */
+    private suspend fun <T> aiLock(block: suspend () -> T): T = if (cloudFirstOnline()) block() else mutex.withLock { block() }
+
+    /**
      * Every ArogyaDoot AI action goes through here. Cloud first: cloud model, then the phone if there is no signal,
      * no key, a slow network or an unusable reply. Local first: the phone, then the cloud if the phone model is not
      * ready or its reply is unusable. [accept] checks each reply (grounding etc.); returns the result and who made it.
@@ -97,7 +167,9 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             val online = appContext?.let { MetaOnline.hasInternet(it) } == true
             val steps = ArogyaHybridPolicy.steps(cloud, c?.cloudFirst == true, online, prompt != cloudPrompt, ArogyaFirebaseHybrid.nanoMayRun())
             Log.i(TAG, "AROGYA_ROUTE_DECISION engine=gemini feature=$feature online=$online steps=$steps")
-            val limit = if (feature in EXTRACT_FEATURES) EXTRACT_LIMIT_MS else 300_000L
+            // 29 Nov 2026: every step has a time box and the whole feature at most FEATURE_TOTAL_MS (see hybridGenerate).
+            val (format, endLabel) = outputShape(feature)
+            val endAt = System.currentTimeMillis() + FEATURE_TOTAL_MS
             for (step in steps) {
                 val text = if (step.cloudPrompt) cloudPrompt else prompt
                 // 28 Nov 2026 (project owner): every Gemini reply may use at least HYBRID_MIN_TOKENS (4000). On the phone
@@ -107,12 +179,10 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
                 // The phone keeps its one retry when a reply could not be used (prose instead of JSON, a cut reply).
                 val tries = if (step.mode == ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD) 1 else 2
                 for (k in 0 until tries) {
-                    val r = try {
-                        withTimeoutOrNull(limit) {
-                            ArogyaFirebaseHybrid.generate(if (k == 0) text else text + RETRY_SUFFIX, step.mode, deviceBudget,
-                                onPartial = if (onDelta == null) null else emit, cloudOutputTokens = cloudBudget)
-                        }
-                    } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+                    val left = endAt - System.currentTimeMillis()
+                    if (left < MIN_STEP_MS) { Log.i(TAG, "AROGYA_ROUTE feature=$feature time_up steps_left_unrun"); break }
+                    val r = hybridGenerate(if (k == 0) text else text + RETRY_SUFFIX, step.mode, deviceBudget, cloudBudget, format, endLabel,
+                        minOf(stepLimitMs(feature, step.mode, online, format), left), if (onDelta == null) null else emit)
                     if (r == null) { if (emitted) { emitted = false; onDelta?.invoke("") }; break }
                     val ok = accept(r.text)
                     Log.i(TAG, "AROGYA_ROUTE feature=$feature engine=gemini mode=${step.mode} onDevice=${r.onDevice} ok=${ok != null} try=${k + 1} ms=${r.ms} chars=${r.text.length}")
@@ -245,16 +315,21 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         // a restart), so the answer was cut off. Now the clock starts once the AI is free and the model is loaded;
         // that wait has its own limit and is shown as "Getting the AI ready".
         SopProgress.stage = SopProgress.PREPARING
+        SopLive.work = null
+        sopPartial = null
         return withTimeoutOrNull(SopOnDeviceRag.OUTER_DEADLINE_MS + SOP_PREPARE_MS) {
             mutex.withLock {
-                runCatching { ensureLocalModel() }
+                if (!ArogyaFlags.googleHybrid) runCatching { ensureLocalModel() }   // hybrid: no Gemma to load
                 SopProgress.stage = 0
                 val endAt = android.os.SystemClock.elapsedRealtime() + SopOnDeviceRag.OUTER_DEADLINE_MS
+                // 29 Nov 2026: problems already answered one at a time are kept when the time limit is reached.
                 withTimeoutOrNull(SopOnDeviceRag.OUTER_DEADLINE_MS) { sopNavigateLocked(plan, turns, reviewedAttachmentText, endAt) }
-                    ?: deadlineResult(plan, turns)
+                    ?: sopPartial ?: deadlineResult(plan, turns)
             }
-        } ?: deadlineResult(plan,turns)
+        } ?: sopPartial ?: deadlineResult(plan,turns)
     }
+    /** One-problem-at-a-time answer from the problems finished so far (SopOnDeviceRag.onPartial). */
+    @Volatile private var sopPartial: SopNavResults? = null
     /** Ask SOP passages exactly as numbered in the phone's answer prompt ([1] = first chosen passage). */
     private fun sopPromptPassages(results: SopNavResults): List<SopNavSource> =
         results.cards.filter { it.citations.isNotEmpty() }.sortedBy { it.citations.first() }.map { it.source }.distinctBy { it.docId to it.chunkId }
@@ -273,8 +348,8 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             val passages = sopPromptPassages(results)
             if (passages.isEmpty()) return null to "no guideline passages to check against"
             val prompt = SopRagAnswer.prompt(results.original, results.turns.map { it.reply }, passages)
-            val r = try { withTimeoutOrNull(HYBRID_CLOUD_DEADLINE_MS) { ArogyaFirebaseHybrid.generate(prompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, maxOf(SOP_ONLINE_TOKENS, HYBRID_MIN_TOKENS)) } }
-                catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            val r = hybridGenerate(prompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, maxOf(SOP_ONLINE_TOKENS, HYBRID_MIN_TOKENS), maxOf(SOP_ONLINE_TOKENS, HYBRID_MIN_TOKENS),
+                ArogyaStreamStop.Format.TEXT, "", HYBRID_CLOUD_DEADLINE_MS)
             Log.i(TAG, "AROGYA_ROUTE feature=sop_check_online engine=gemini ok=${r != null} passages=${passages.size} ms=${r?.ms}")
             val body = r?.text?.let { SopRagDecision.tags(SopRagAnswer.splitAction(SopRagAnswer.trimLoop(it)).second).body }?.takeIf { it.isNotBlank() }
                 ?: return null to "no reply from cloud Gemini (${ArogyaFirebaseHybrid.lastError.take(80)})"
@@ -311,15 +386,24 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * Ask SOP summary translation (21 Nov 2026, owner request). Online or on the phone per the Settings order. A
      * translation that loses any number (dose, day, [n] marker) of the original is not shown.
      */
-    suspend fun sopTranslate(text: String, toHindi: Boolean): Pair<String?, String> = mutex.withLock {
+    suspend fun sopTranslate(text: String, toHindi: Boolean): Pair<String?, String> {
+        // 29 Nov 2026 (phone test: "Explain in Hindi" took 3 minutes with Cloud chosen): the button waited for the lock
+        // while another AI step (the automatic "Danger signs" section) was still running. In the hybrid build with Cloud
+        // first and internet, the translation goes to cloud Gemini at once; the lock only serialises the phone model.
+        return aiLock { sopTranslateNow(text, toHindi) }
+    }
+
+    private suspend fun sopTranslateNow(text: String, toHindi: Boolean): Pair<String?, String> {
         val target = if (toHindi) "simple Hindi written in Devanagari script" else "simple English"
         val prompt = "Translate the text below into $target for an ASHA worker.\n" +
             "Rules: keep every number, dose, time and every [n] marker exactly as written, using the digits 0-9; keep the " +
             "line breaks, numbering and bullets; do not add, remove or explain anything; write only the translation.\n\nText:\n" + text.trim()
         val numbers = Regex("\\d+").findAll(text).map { it.value }.toSet()
-        route("sop_translate", prompt, SOP_TRANSLATE_TOKENS, lang = if (toHindi) "hi" else "en") { r ->
+        return route("sop_translate", prompt, SOP_TRANSLATE_TOKENS, lang = if (toHindi) "hi" else "en") { r ->
             val out = SopRagAnswer.trimLoop(r).trim()
-            val kept = Regex("\\d+").findAll(out).map { it.value }.toSet()
+            // 29 Nov 2026: a number written in Devanagari digits (२४) is the same number; it no longer fails the check
+            // (which sent the request on to a slow second step).
+            val kept = Regex("\\d+").findAll(SopRagLanguage.digits(out)).map { it.value }.toSet()
             out.takeIf { it.isNotBlank() && kept.containsAll(numbers) && (!toHindi || it.any { c -> c in '\u0900'..'\u097F' }) }
         }
     }
@@ -330,9 +414,9 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * or re-ranking, and the answer itself is not touched. Returns the cited lines ("" when the passages do not cover it,
      * null when no model replied) and who wrote them.
      */
-    suspend fun sopSection(results: SopNavResults, kind: String): Pair<String?, String> = mutex.withLock {
+    suspend fun sopSection(results: SopNavResults, kind: String): Pair<String?, String> = aiLock {
         val passages = sopPromptPassages(results)
-        if (passages.isEmpty()) return@withLock null to ""
+        if (passages.isEmpty()) return@aiLock null to ""
         // Replies worded exactly as in the answer prompt ("3 days (her answer to: ...)") so both see the same conversation.
         val told = results.turns.map { t -> if (t.questions.isNotBlank()) "${t.reply.trim()} (her answer to: ${t.questions.trim()})" else t.reply }
         val prompt = SopRagAnswer.sectionPrompt(kind, results.original, told, passages)
@@ -400,6 +484,10 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         val knownPeople = if (hybrid && sopOnline && sopCloudAllowed) runCatching {
             ArogyaRegistryStore.get(appContext!!).state.value.beneficiaries.flatMap { listOf(it.name, it.relativeName) }
         }.getOrDefault(emptyList()) else emptyList()
+        // 29 Nov 2026: the working notebook on the phone keeps no registered person's name, phone number or e-mail.
+        val sopNotebookNames = appContext?.let { ctx -> runCatching {
+            ArogyaRegistryStore.get(ctx).state.value.beneficiaries.flatMap { listOf(it.name, it.relativeName) }
+        }.getOrDefault(emptyList()) } ?: emptyList()
         fun sopCloudCopy(prompt: String): String = typed.sortedByDescending { it.length }.fold(prompt) { p, t ->
             val clean = ArogyaOnlinePolicy.scrubKnownPeople(t, knownPeople)
             if (clean == t) p else p.replace(t, clean)
@@ -416,9 +504,14 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
                 }
                 val deviceTokens = minOf(tokens, deviceRoom).coerceAtLeast(64)
                 val r = try {
-                    withTimeoutOrNull(sopRemainingMs(endAt)) {
+                    // 29 Nov 2026: a cloud step that has not answered in HYBRID_CLOUD_DEADLINE_MS is given up, so the phone step
+                    // still has time (before, a stalled cloud call used the whole 180 s).
+                    val cloudStep = step.mode == ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD || (step.mode == ArogyaHybridPolicy.Mode.PREFER_IN_CLOUD && sopOnline)
+                    withTimeoutOrNull(if (cloudStep) minOf(sopRemainingMs(endAt), HYBRID_CLOUD_DEADLINE_MS) else sopRemainingMs(endAt)) {
                         // 21 Nov 2026 loop guard kept: a genuine repetition loop ends the stream; the text before it is kept.
-                        ArogyaFirebaseHybrid.generate(sent, step.mode, deviceTokens, stop = { SopRagAnswer.loopCut(it) >= 0 }, cloudOutputTokens = tokens)
+                        // 28 Nov 2026 (owner: no reply limited below 4000): with Local first, [tokens] is what fits Gemini Nano's
+                        // 4000-token request; when the same request goes to the cloud it keeps at least HYBRID_MIN_TOKENS.
+                        ArogyaFirebaseHybrid.generate(sent, step.mode, deviceTokens, stop = { SopRagAnswer.loopCut(it) >= 0 }, cloudOutputTokens = maxOf(tokens, HYBRID_MIN_TOKENS))
                     }
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
                 Log.i("SopAudit", "rag gemini mode=${step.mode} ok=${r != null && r.text.isNotBlank()} onDevice=${r?.onDevice} ms=${r?.ms} chars=${r?.text?.length ?: 0}")
@@ -456,8 +549,26 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
                 model?.usableContextTokens?.takeIf { it > 0 } ?: model?.resolvedModelContextTokens?.takeIf { it > 0 } ?: ArogyaBudget.PHONE_CONTEXT
             },
             rerank = { pairs -> features.sopRerank(pairs) },
-            deadlineMs = sopRemainingMs(endAt)
+            deadlineMs = sopRemainingMs(endAt),
+            // 29 Nov 2026: 2-3 problems answered one problem at a time (each within Gemini Nano's 4000-token request), at the
+            // same time when the answers go to cloud Gemini. Off by default (fewer correct answers in the 50-question test).
+            perProblem = { hybrid && ArogyaFlags.sopPerProblem },
+            parallel = { hybrid && sopCloudFirst && sopOnline && sopCloudAllowed },
+            answeredBy = { answeredBy },
+            onWork = { w ->
+                SopLive.work = w
+                if (appContext != null && (w.stage == "final" || w.problems.any { it.status != SopProblemAnswers.WAITING }))
+                    SopWorkStore.save(appContext, w, sopNotebookNames)
+            },
+            onPartial = { r -> sopPartial = r.copy(answeredBy = answeredBy) },
+            // 29 Nov 2026: one answer from all 6 shortlisted passages, no picking call (measured best of three ways on
+            // 50 laptop questions; tools/eval/hybrid_sop/e2e). Advanced (testing) can switch it off.
+            answerAll = { hybrid && ArogyaFlags.sopAnswerFromShortlist },
+            prefetch = { hybrid && ArogyaFlags.sopPrefetch }
         )
+        // 29 Nov 2026: answer prompt V2 in the hybrid build (ArogyaFlags.sopPromptV2); the main app keeps the original prompt.
+        SopRagAnswer.useV2 = hybrid && ArogyaFlags.sopPromptV2
+        SopRagAnswer.sickCheck = hybrid && ArogyaFlags.sopPromptV2 && ArogyaFlags.sopSickCheck
         val found = withContext(Dispatchers.Default) { engine.search(plan, turns, reviewedAttachmentText.trim()) }
         return if (found.answer.isNotBlank()) found.copy(answeredBy = answeredBy) else found
     }
@@ -489,7 +600,8 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     suspend fun warmUp(appContext: Context? = null) {
         applyEvidenceSize()
         val t = System.currentTimeMillis()
-        val model = runCatching { ensureLocalModel() }.getOrDefault(false)
+        // 29 Nov 2026: the hybrid build has no Gemma to load (Gemini Nano is AICore's); the search warm-up starts at once.
+        val model = if (ArogyaFlags.googleHybrid) true else runCatching { ensureLocalModel() }.getOrDefault(false)
         val kb = runCatching { features.ensureKnowledgeReady() && (features.isKnowledgeEnabled() || features.setKnowledgeEnabled(true)) }.getOrDefault(false)
         val search = kb && ArogyaFlags.speedWarmSearch && runCatching { features.warmKnowledgeSearch() }.getOrDefault(false)
         Log.i(TAG, "AROGYA_WARMUP model=$model kb=$kb ms=${System.currentTimeMillis() - t}")
@@ -1027,7 +1139,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     suspend fun familyExplain(answer: String, quote: String, hindi: Boolean): String = familyExplainDetailed(answer, quote, hindi).first
 
     /** Same, plus the engine label + time for the A5 result chip. Part B8: streams the draft via [onProgress]. */
-    suspend fun familyExplainDetailed(answer: String, quote: String, hindi: Boolean, onProgress: ((ArogyaProgress) -> Unit)? = null): Triple<String, String, Long> = mutex.withLock {
+    suspend fun familyExplainDetailed(answer: String, quote: String, hindi: Boolean, onProgress: ((ArogyaProgress) -> Unit)? = null): Triple<String, String, Long> = aiLock {
         val t = System.currentTimeMillis()
         val buf = StringBuilder()
         // 9 Nov 2026: a copied-guide-lines answer (the model could not write one) is read as plain guide text.
@@ -1092,15 +1204,21 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     suspend fun refresher(count: Int = 3): List<ArogyaQuizItem> = refresherDetailed(count).first
 
     /** Same, plus the engine label + time for the A5 result chip. Passages in [excludeIds] are skipped so repeats stop. */
-    suspend fun refresherDetailed(count: Int = 3, excludeIds: Set<String> = emptySet()): Triple<List<ArogyaQuizItem>, String, Long> = mutex.withLock {
+    suspend fun refresherDetailed(count: Int = 3, excludeIds: Set<String> = emptySet()): Triple<List<ArogyaQuizItem>, String, Long> = aiLock {
         val t = System.currentTimeMillis()
         val pool = ArogyaSources.all.values.filter { it.excerpt.length > 120 }
         val pickIds = ArogyaPractice.pickFresh(pool.map { it.id }, excludeIds, count + 2).toSet()
         val picks = pool.filter { it.id in pickIds }
         val out = ArrayList<ArogyaQuizItem>()
         var by = ""
-        for (src in picks) {
+        if (cloudFirstOnline()) {
+            // 29 Nov 2026: with cloud Gemini the questions are made at the same time (was one after another).
+            val got = coroutineScope { picks.map { src -> async { route("daily_practice", ArogyaAiExtras.quizPrompt(src.excerpt), 400) { ArogyaAiExtras.parseQuiz(it, src) } } }.awaitAll() }
+            got.forEach { (item, label) -> if (item != null && out.size < count) { out += item; by = label } }
+        } else for (src in picks) {
             if (out.size >= count) break
+            // 29 Nov 2026: on the phone, no new question is started after PRACTICE_PHONE_MS once one is ready.
+            if (out.isNotEmpty() && System.currentTimeMillis() - t > PRACTICE_PHONE_MS) break
             val (item, label) = route("daily_practice", ArogyaAiExtras.quizPrompt(src.excerpt), 400) { ArogyaAiExtras.parseQuiz(it, src) }
             item?.let { out += it; by = label }
         }
@@ -1164,13 +1282,15 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             }
             // 11 Nov 2026 (AN): an empty card reading is an answer ("no card values on this photo"), never a reason to
             // run the phone model again (a photo of something else used to take several minutes here).
-            val (opt, by0) = route("card_read", ArogyaAiExtras.cardPrompt(text), 1600, cloud = false, cloudTokens = 2400, lang = lang) { out ->
+            val (opt, by0) = if (ArogyaFlags.googleHybrid) cardOnPhone(text, lang) { lastRaw = it }
+                else route("card_read", ArogyaAiExtras.cardPrompt(text), 1600, cloud = false, cloudTokens = 2400, lang = lang) { out ->
                 lastRaw = out
                 ArogyaAiExtras.parseCard(out, text) }
             var fields = opt.orEmpty()
             var by = by0
-            // Part B6: cut JSON (unclosed brackets) → read each half and merge, so no row is lost.
-            if (fields.isEmpty() && lastRaw.isNotBlank() && !ArogyaExtractSplit.jsonComplete(lastRaw)) {
+            // Part B6: cut JSON (unclosed brackets) → read each half and merge, so no row is lost. 29 Nov 2026: complete
+            // elements of a cut reply are now kept (ArogyaAiExtras.salvageJson), so this runs only when nothing was kept.
+            if (!ArogyaFlags.googleHybrid && fields.isEmpty() && lastRaw.isNotBlank() && !ArogyaExtractSplit.jsonComplete(lastRaw)) {
                 val (h1, h2) = ArogyaExtractSplit.halves(text)
                 if (h2.isNotBlank()) {
                     fields = ArogyaExtractSplit.mergeCard(readHalf(h1), readHalf(h2))
@@ -1182,7 +1302,8 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             // go online). Same card reader and checks; the label tells the ASHA an AI read it, so every value is checked.
             if (fields.isEmpty() && seen == null && photo != null) {
                 ArogyaLocalVision.readPhoto(runtime.localModelManager, photo!!.first, ArogyaPhotoText.Kind.CARD)?.let { ArogyaPhotoText.cardText(it) }?.takeIf { it.length >= 15 }?.let { v ->
-                    val (o2, by2) = route("card_read", ArogyaAiExtras.cardPrompt(v), 1600, cloud = false, cloudTokens = 2400, lang = ArogyaBudget.langOf(v)) { out ->
+                    val (o2, by2) = if (ArogyaFlags.googleHybrid) cardOnPhone(v, ArogyaBudget.langOf(v)) {}
+                        else route("card_read", ArogyaAiExtras.cardPrompt(v), 1600, cloud = false, cloudTokens = 2400, lang = ArogyaBudget.langOf(v)) { out ->
                         ArogyaAiExtras.parseCard(out, v) }
                     if (!o2.isNullOrEmpty()) { fields = o2; by = ArogyaLocalVision.LABEL + " · " + by2; seen = v }
                 }
@@ -1200,6 +1321,37 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         } finally { mgr.releaseTurnAttachments(claimed.map { it.id }, consumed = true) }
     }
 
+    /**
+     * 29 Nov 2026 (project owner, phone test: an MCP card read took 3 minutes; wanted 10-15 s). Card reading in the hybrid build:
+     * 1. the card's printed rows give every dated vaccine at once (the existing position rules on the phone's OCR, no model);
+     * 2. Gemini Nano (ONLY_ON_DEVICE, card photos never go online; AICore's fast variant when this phone has it) reads the
+     *    names, birth date, weights and rows the rules missed. The reply is streamed, stops as soon as the JSON is complete,
+     *    and after [CARD_PHONE_MS] the part already written is used (complete elements only, ArogyaAiExtras.salvageJson).
+     * Every value must still be found in the card's own text (parseCard), so a cut reply never adds a guessed value. Before,
+     * a reply that ran to the output limit (about 3 minutes on Nano) was waited for, then read again in two halves.
+     */
+    private suspend fun cardOnPhone(text: String, lang: String, keepRaw: (String) -> Unit): Pair<List<ArogyaCardField>, String> {
+        val rules = ArogyaAiExtras.parseCard("{}", text)
+        if (!ArogyaFirebaseHybrid.isReady() || !ArogyaFirebaseHybrid.nanoMayRun()) return rules to CARD_RULES_LABEL
+        val prompt = ArogyaAiExtras.cardPrompt(text)
+        val budget = ArogyaBudget.tokens(maxOf(1600, HYBRID_MIN_TOKENS), lang, promptTokensOf(prompt) + 64, ArogyaFirebaseHybrid.NANO_REQUEST_TOKENS, "card_read", "phone")
+        val sb = StringBuilder(); val t = System.currentTimeMillis()
+        val r = try {
+            withTimeoutOrNull(CARD_PHONE_MS) {
+                ArogyaFirebaseHybrid.generate(prompt, ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE, budget,
+                    onPartial = { piece -> synchronized(sb) { sb.append(piece) } },
+                    stop = { s -> ArogyaExtractSplit.jsonComplete(s.toString()) }, fast = true)
+            }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "AROGYA_CARD_FAST failed ${e.message?.take(120)}"); null }
+        val raw = r?.text ?: synchronized(sb) { sb.toString() }
+        keepRaw(raw)
+        val read = if (raw.isNotBlank()) ArogyaAiExtras.parseCard(raw, text) else emptyList()
+        Log.i(TAG, "AROGYA_CARD_FAST ms=${System.currentTimeMillis() - t} timedOut=${r == null} chars=${raw.length} model=${read.size} rules=${rules.size}")
+        // parseCard on the model's JSON already adds the printed-row dates; without usable JSON the rules alone are used.
+        return if (read.isNotEmpty()) read to (ArogyaHybridPolicy.label(true, ArogyaFirebaseHybrid.cloudModel()) + if (r == null) " (first ${CARD_PHONE_MS / 1000} s of its reply)" else "")
+            else rules to CARD_RULES_LABEL
+    }
+
     /** The last card photo read (bitmap + ML Kit lines), so the ASHA can have it read again online. */
     @Volatile private var lastCardPhoto: Pair<android.graphics.Bitmap, List<ArogyaTableOcr.Line>>? = null
 
@@ -1211,7 +1363,8 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     suspend fun readCardOnPhone(): Pair<ArogyaCardReading, String>? = mutex.withLock {
         val (bmp, _) = lastCardPhoto ?: return@withLock null
         val v = ArogyaLocalVision.readPhoto(runtime.localModelManager, bmp, ArogyaPhotoText.Kind.CARD)?.let { ArogyaPhotoText.cardText(it) }?.takeIf { it.length >= 15 } ?: return@withLock null
-        val (o, by) = route("card_read", ArogyaAiExtras.cardPrompt(v), 1600, cloud = false, cloudTokens = 2400, lang = ArogyaBudget.langOf(v)) { out ->
+        val (o, by) = if (ArogyaFlags.googleHybrid) cardOnPhone(v, ArogyaBudget.langOf(v)) {}
+            else route("card_read", ArogyaAiExtras.cardPrompt(v), 1600, cloud = false, cloudTokens = 2400, lang = ArogyaBudget.langOf(v)) { out ->
             ArogyaAiExtras.parseCard(out, v) }
         Log.i(TAG, "AROGYA_CARD_TEXT using=gemma_on_request fields=${o?.size ?: 0}")
         if (o.isNullOrEmpty()) null else ArogyaCardReading(v, o) to (ArogyaLocalVision.LABEL + " · " + by)
@@ -1261,7 +1414,9 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         opt?.let { by = label }
         var model = opt.orEmpty()
         // Part B6: a cut last line (or almost nothing from a long page) → read each half and merge.
-        if ((ArogyaExtractSplit.lastLineCut(lastRaw) || (model.size < 2 && clean.length > 800)) && lastRaw.isNotBlank()) {
+        // 29 Nov 2026: in the hybrid build the reply is stopped at its last line or kept whole-line at the time box, so the two
+        // extra half-page reads run only when the first read gave nothing.
+        if ((!ArogyaFlags.googleHybrid || model.isEmpty()) && (ArogyaExtractSplit.lastLineCut(lastRaw) || (model.size < 2 && clean.length > 800)) && lastRaw.isNotBlank()) {
             val (h1, h2) = ArogyaExtractSplit.halves(clean)
             if (h2.isNotBlank()) {
                 model = ArogyaExtractSplit.mergePerson(ArogyaExtractSplit.mergePerson(model, readHalf(h1)), readHalf(h2))
@@ -1306,7 +1461,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         Triple(out, by, System.currentTimeMillis() - t)
     }
 
-    suspend fun scanMedicine(ocr: String): Triple<MedScan, String, Long> = mutex.withLock {
+    suspend fun scanMedicine(ocr: String): Triple<MedScan, String, Long> = aiLock {
         val t = System.currentTimeMillis()
         check(ocr.trim().length >= 4) { "No readable text was found. Take a closer photo in good light." }
         var scan = ArogyaMedScan.parse(ocr)
@@ -1319,7 +1474,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             }
             var model = opt ?: MedScan()
             // Part B6: a cut last line → read each half and merge.
-            if (lastRaw.isNotBlank() && ArogyaExtractSplit.lastLineCut(lastRaw)) {
+            if (!ArogyaFlags.googleHybrid && lastRaw.isNotBlank() && ArogyaExtractSplit.lastLineCut(lastRaw)) {
                 val (h1, h2) = ArogyaExtractSplit.halves(ocr)
                 if (h2.isNotBlank()) {
                     suspend fun readHalf(half: String): MedScan {
@@ -1347,7 +1502,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * Deterministic parse first; route() (phone or cloud per the Home switch) only fills
      * in when the rules find nothing. Every kept line's item and number are in the transcript.
      */
-    suspend fun voiceStock(transcript: String, catalog: List<String>): Triple<List<VoiceStockLine>, String, Long> = mutex.withLock {
+    suspend fun voiceStock(transcript: String, catalog: List<String>): Triple<List<VoiceStockLine>, String, Long> = aiLock {
         val t = System.currentTimeMillis()
         check(transcript.trim().length >= 4) { "Speak the stock change first." }
         var lines = ArogyaVoiceStock.ground(ArogyaVoiceStock.parseRules(transcript, catalog), transcript, catalog)
@@ -1395,7 +1550,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * the phone's own model. Every field is checked against the notes; temperature and weight are
      * also read by fixed rules. The result is only a proposal for the ASHA to tick.
      */
-    suspend fun extractFields(visit: ArogyaVisit): ArogyaExtraction = mutex.withLock {
+    suspend fun extractFields(visit: ArogyaVisit): ArogyaExtraction = aiLock {
         val notes = visit.notes.trim()
         check(notes.isNotBlank()) { "Speak or type your visit observations first." }
         check(notes.length <= 6000) { "These notes are too long for one review. Shorten them first." }
@@ -1415,7 +1570,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * Cloud first tries the cloud model (identifiers removed) and falls back to the phone; Local first uses the
      * phone model and asks the cloud only if the phone model is unavailable or fills nothing.
      */
-    suspend fun fillForm(b: Beneficiary, spec: FormSpec, column: Int, note: String): Pair<Map<String, FilledValue>, ArogyaExtraction> = mutex.withLock {
+    suspend fun fillForm(b: Beneficiary, spec: FormSpec, column: Int, note: String): Pair<Map<String, FilledValue>, ArogyaExtraction> = aiLock {
         val choice = runCatching { withContext(Dispatchers.IO) { cloudChoice?.invoke() } }.getOrNull()
         val endpoint = choice?.endpoint; val key = choice?.key.orEmpty(); val cloudFirst = choice?.cloudFirst == true
         val text = note.trim()
@@ -1429,8 +1584,8 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             if (hybrid) {
                 // BuildHybridAI 2026: cloud Gemini gets only the scrubbed note (same as Groq did).
                 val cloudPrompt = "You fill official health forms from notes. Reply with JSON only.\n\n" + ArogyaOfficialForms.prompt(spec, column, ArogyaOfficialForms.scrub(b, text))
-                val r = withTimeoutOrNull(HYBRID_CLOUD_DEADLINE_MS) { ArogyaFirebaseHybrid.generate(cloudPrompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, maxOf(FORM_CLOUD_TOKENS, HYBRID_MIN_TOKENS)) }
-                    ?: error("no reply within ${HYBRID_CLOUD_DEADLINE_MS / 1000} s")
+                val r = hybridGenerate(cloudPrompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, maxOf(FORM_CLOUD_TOKENS, HYBRID_MIN_TOKENS), maxOf(FORM_CLOUD_TOKENS, HYBRID_MIN_TOKENS),
+                    ArogyaStreamStop.Format.JSON, "", HYBRID_CLOUD_DEADLINE_MS) ?: error("no reply within ${HYBRID_CLOUD_DEADLINE_MS / 1000} s")
                 label = r.label; wasCloud = true
                 return ArogyaOfficialForms.parse(r.text, spec, column, text)
             }
@@ -1454,7 +1609,9 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
                 // BuildHybridAI 2026: the full note stays on the phone (Gemini Nano only).
                 val phonePrompt = ArogyaOfficialForms.prompt(spec, column, text)
                 val budget = ArogyaBudget.tokens(maxOf(FORM_PHONE_TOKENS, HYBRID_MIN_TOKENS), ArogyaBudget.langOf(text), promptTokensOf(phonePrompt) + 64, ArogyaFirebaseHybrid.NANO_REQUEST_TOKENS, "fill_form", "phone")
-                val r = ArogyaFirebaseHybrid.generate(phonePrompt, ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE, budget)
+                // 29 Nov 2026: stops when the JSON is complete; after PHONE_FORM_STEP_MS the complete rows are kept (the rest by rules).
+                val r = hybridGenerate(phonePrompt, ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE, budget, budget, ArogyaStreamStop.Format.JSON, "", PHONE_FORM_STEP_MS)
+                    ?: error("no reply within ${PHONE_FORM_STEP_MS / 1000} s")
                 label = r.label
                 return ArogyaOfficialForms.parse(r.text, spec, column, text)
             }
@@ -1511,6 +1668,11 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         /** 11 Nov 2026 (AN): photo/document reading features: at most 3 minutes per phone generation. */
         val EXTRACT_FEATURES = setOf("person_extract", "medicine_scan", "card_read", "card_extract")
         const val EXTRACT_LIMIT_MS = 180_000L
+        /** 29 Nov 2026: time box for Gemini Nano's card reading in the hybrid build (see cardOnPhone). */
+        const val CARD_PHONE_MS = 15_000L
+        const val CARD_RULES_LABEL = "Card rows matched by fixed rules (no AI)"
+        /** 29 Nov 2026: one translation step (cloud or phone) may take at most this long. */
+        const val TRANSLATE_LIMIT_MS = 120_000L   // phone step only; a cloud step has HYBRID_CLOUD_DEADLINE_MS
         private const val TAG = "ArogyaDemo"; const val CLOUD_DEADLINE_MS = 25_000L
         /** 9 Nov 2026: replies longer than [LONG_REPLY_TOKENS] (long Hindi forms, notes) get 60 s. */
         const val SOP_SECTION_TOKENS = SopOnDeviceRag.ANSWER_OUTPUT_TOKENS; /* same 4500 maximum as the answer (owner, 21 Nov) */ const val SOP_PREPARE_MS = 150_000L; const val SOP_ONLINE_TOKENS = 1_500; const val SOP_TRANSLATE_TOKENS = 2_048
@@ -1520,8 +1682,22 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         const val FORM_CLOUD_TOKENS = 3_000
         /** BuildHybridAI build (project owner, 28 Nov 2026): no Gemini reply is limited below 4000 tokens (phone: what fits). */
         const val HYBRID_MIN_TOKENS = 4_000
-        /** BuildHybridAI build: a cloud Gemini call may take up to 2 minutes (4000 tokens + thinking) before it is given up. */
-        const val HYBRID_CLOUD_DEADLINE_MS = 120_000L
+        /** BuildHybridAI build: a cloud Gemini step is given up after 60 s (was 2 minutes; it normally answers in seconds) and
+         *  the next step runs (29 Nov 2026). */
+        const val HYBRID_CLOUD_DEADLINE_MS = 60_000L
+        /** 29 Nov 2026 time boxes for Gemini Nano steps (see hybridGenerate): free text, fixed lines / JSON, official forms.
+         *  Regression review (same day): Gemini Nano on the test phone writes about 5-10 tokens/s (phone log 28 Nov), so a full
+         *  family explanation or a 1,200-character Hindi translation can need 1-2 minutes offline; the limits leave room
+         *  for that. They only stop a stuck or rambling generation, which the early stop already ends in most cases. */
+        const val PHONE_TEXT_STEP_MS = 150_000L
+        const val PHONE_JSON_STEP_MS = 60_000L
+        const val PHONE_FORM_STEP_MS = 90_000L
+        /** All steps of one feature together (cloud, phone and their retries). */
+        const val FEATURE_TOTAL_MS = 180_000L
+        /** A step is not started with less time than this left. */
+        const val MIN_STEP_MS = 5_000L
+        /** Daily practice on the phone: no new question is started after this once one is ready. */
+        const val PRACTICE_PHONE_MS = 60_000L
         /** Passages read for "More detail" (normal answers read 6); ~12,000 chars fits the 8K window with a 2,400-token answer. */
         const val DETAIL_PASSAGES = 8
         /** Added to the prompt for the one retry when the phone's first reply could not be used. */

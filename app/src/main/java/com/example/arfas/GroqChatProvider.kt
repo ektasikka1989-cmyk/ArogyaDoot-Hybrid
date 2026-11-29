@@ -231,8 +231,12 @@ class GroqChatProvider(apiKey: String) {
         if (prompt.isBlank()) return null
         val t0 = System.currentTimeMillis()
         return try {
-            val r = if (image != null) ArogyaFirebaseHybrid.generateImage(prompt, image, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, geminiTokens(body))
-                else ArogyaFirebaseHybrid.generate(prompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, geminiTokens(body), onDelta)
+            // 29 Nov 2026: the same 60-s limit as every other cloud Gemini step, and a repetition loop ends the stream.
+            val r = kotlinx.coroutines.withTimeoutOrNull(ArogyaVisitAi.HYBRID_CLOUD_DEADLINE_MS) {
+                if (image != null) ArogyaFirebaseHybrid.generateImage(prompt, image, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, geminiTokens(body))
+                else ArogyaFirebaseHybrid.generate(prompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, geminiTokens(body), onDelta,
+                    stop = { SopRagAnswer.loopCut(it) >= 0 })
+            } ?: run { lastErrorDetail = "Gemini: no reply within ${ArogyaVisitAi.HYBRID_CLOUD_DEADLINE_MS / 1000} s"; Log.w(TAG, "GEMINI_PROXY_TIMEOUT"); return null }
             lastRequestLatencyMs = System.currentTimeMillis() - t0
             if (r.text.isBlank()) { lastErrorDetail = "Gemini: empty reply"; null } else {
                 providerStatus = GroqProviderStatus.READY; lastSuccessAtMs = System.currentTimeMillis(); lastErrorDetail = ""

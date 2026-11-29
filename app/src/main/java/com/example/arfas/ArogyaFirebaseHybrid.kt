@@ -116,7 +116,8 @@ object ArogyaFirebaseHybrid {
      * Throws on failure so callers keep their existing "this engine could not answer" handling.
      */
     suspend fun generate(prompt: String, mode: Mode, maxOutputTokens: Int, onPartial: ((String) -> Unit)? = null,
-                         stop: (CharSequence) -> Boolean = { false }, cloudOutputTokens: Int = maxOutputTokens, fast: Boolean = false): Reply {
+                         stop: (CharSequence) -> Boolean = { false }, cloudOutputTokens: Int = maxOutputTokens, fast: Boolean = false,
+                         onSource: ((String) -> Unit)? = null): Reply {
         check(ready) { "Gemini not ready: $lastError" }
         val t = System.currentTimeMillis()
         var attempt = 0
@@ -124,7 +125,9 @@ object ArogyaFirebaseHybrid {
             val text = StringBuilder(); var source = ""; var stopped = false
             try {
                 model(mode, maxOutputTokens, cloudOutputTokens, fast).generateContentStream(prompt).takeWhile { !stopped }.collect { chunk ->
+                    val was = source
                     source = runCatching { chunk.inferenceSource.toString() }.getOrDefault(source)
+                    if (source != was) onSource?.invoke(source)   // 29 Nov 2026: a reply cut by a time limit still knows which side wrote it
                     chunk.text?.let { piece -> text.append(piece); onPartial?.invoke(piece); if (stop(text)) stopped = true }
                 }
                 val onDevice = source.contains("DEVICE", ignoreCase = true)

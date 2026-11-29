@@ -1711,6 +1711,20 @@ class GenericKnowledgePackRepository(
     }
 
     /**
+     * 29 Nov 2026 (project owner: the first Ask SOP search was slow). Loads, in the background at start-up, what the first
+     * Ask SOP search otherwise loads while the ASHA waits: the passage index (sopIndex), the BM25 index and the E5 session
+     * (one throw-away search through the normal path, private, never shown or stored), then the re-ranker session with one
+     * throw-away pair once its on-phone check has passed. Results of later searches are unchanged. Best-effort.
+     */
+    suspend fun warmSopSearch(): Boolean = withContext(Dispatchers.IO) {
+        val t = System.currentTimeMillis()
+        val search = runCatching { isReady() && searchSopUpstream("warm up").hits.isNotEmpty() }.getOrDefault(false)
+        val rr = runCatching { semanticEngine.isReady && reranker.awaitReady(20_000L) && reranker.scorePairs(listOf("warm up" to "warm up")) != null }.getOrDefault(false)
+        Log.i(TAG, "SOP_SEARCH_WARM ms=${System.currentTimeMillis() - t} search=$search reranker=$rr")
+        search && rr
+    }
+
+    /**
      * R9 marker of the installed pack: 2 = v2 guide file, 0 = v1, -1 = none installed.
      * Read live (no caching) so a replaced guide is reported correctly.
      */

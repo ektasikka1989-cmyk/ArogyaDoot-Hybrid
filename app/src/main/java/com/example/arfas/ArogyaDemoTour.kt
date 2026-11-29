@@ -614,9 +614,12 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                     val parsed = engine.sopInterpret(q)
                     sopNavPlan = parsed
                     sopNavDemo = engine.sopNavigate(parsed)
+                    // The tick names the model that really wrote the answer (Phone or Cloud chip); search and re-ranking
+                    // always run on the phone.
+                    val sopBy = sopNavDemo?.answeredBy.orEmpty().ifBlank { "On this phone (offline): Gemini Nano" }
                     ticks += ArogyaAiTick("SOP retrieval + cited summary", "SOP खोज + स्रोत सहित सार",
-                        "Local Gemini Nano + installed KB",
-                        System.currentTimeMillis() - tnav, false)
+                        "E5 search + reranker (phone) · $sopBy",
+                        System.currentTimeMillis() - tnav, ArogyaAiUsed.online(sopBy))
                 }
                 // The MCP scene opens Neha's official card, filled from the visit.
                 "mcpcard" -> { status = tr("Opening the official card…", "आधिकारिक कार्ड खोल रहे हैं…")
@@ -730,7 +733,7 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
             try {
                 val t0 = System.currentTimeMillis()
                 if (kind == "person" || kind == "card") {
-                    // Person and card photos never go online: Gemma reads them again on the phone.
+                    // Person and card photos never go online: Gemini Nano reads them again on the phone.
                     val lm = ai?.localModel()
                     if (!ArogyaLocalVision.ready(lm)) { onlineNote = tr("Gemini Nano's vision is not ready on this phone. Type the missing details.", "इस फ़ोन पर Gemini Nano की दृष्टि तैयार नहीं। बाकी जानकारी टाइप करें।"); return@launch }
                     if (kind == "person") {
@@ -811,7 +814,10 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                         status = tr("AI is reading the card…", "AI कार्ड पढ़ रहा है…")
                         val t = System.currentTimeMillis()
                         val got = (ai ?: error("AI is not ready")).readCardDetailed(uri)
-                        card = got.first; cardModel = got.second; onlineNote = ""
+                        card = got.first; cardModel = got.second
+                        // 29 Nov 2026: with "Cloud" chosen the card is still read on the phone (names and dates are personal):
+                        // the screen says so instead of looking as if the cloud choice was ignored.
+                        onlineNote = if (ArogyaCloud.cloudFirst(context) && !ArogyaAiUsed.online(got.second)) tr("Card photos stay on this phone for privacy — they are never sent online. Gemini Nano on the phone reads them.", "कार्ड की फ़ोटो गोपनीयता के लिए फ़ोन पर ही रहती है — ऑनलाइन नहीं भेजी जाती। फ़ोन पर Gemini Nano उसे पढ़ता है।") else ""
                         cardChecked = got.first.fields.indices.toSet(); cardApplied = false
                         val by = got.second
                         ticks += ArogyaAiTick("card text reading + extraction", "कार्ड पढ़ना",
@@ -1081,9 +1087,12 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                 LinearProgressIndicator(progress = (scene + 1) / n.toFloat(), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                 Text(if (demoHindi) scenes[scene].hi else scenes[scene].title, style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                if (scenes[scene].id == "sops") {
-                    Text(tr("📱 Offline only · guideline assistant", "📱 सिर्फ़ ऑफ़लाइन · सरकारी गाइड सहायक"),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // 29 Nov 2026: photos of cards and ID documents carry names, dates of birth and numbers: they are read on this
+                // phone only, in both modes, and the screen says so plainly (no Phone/Cloud choice that would not apply).
+                if (scenes[scene].id in setOf("card", "addperson")) {
+                    Text(tr("🔒 Read on this phone only — personal details (names, dates of birth, numbers) never leave the phone",
+                        "🔒 सिर्फ़ इसी फ़ोन पर पढ़ा जाता है — निजी जानकारी (नाम, जन्म तिथि, नंबर) फ़ोन से बाहर नहीं जाती"),
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFF15803D))
                 } else if (scenes[scene].id in aiScenes) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(tr("AI on:", "AI:"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FilterChip(selected = !cloudMode, onClick = {
@@ -1909,8 +1918,8 @@ private fun DemoSceneBody(sceneId: String, hindi: Boolean, tr: (String, String) 
                     }
                 }
                 DemoCard(tr("Drug-kit count · counted by hand", "दवा किट गिनती · हाथ से गिनती")) {
-                    Text(tr("Offline, the kit is counted by hand — the app never guesses a count.",
-                        "ऑफ़लाइन किट हाथ से गिनी जाती है — ऐप गिनती का अंदाज़ा नहीं लगाता।"),
+                    Text(tr("Gemini Nano on the phone gives only an estimate; Sunita's taps are the count that goes in the register.",
+                        "फ़ोन पर Gemini Nano सिर्फ़ अनुमान देता है; रजिस्टर में सुनीता की दबाकर की गई गिनती ही जाती है।"),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { onTakePhoto("sam") }) { Text(tr("📷 Take photo", "📷 फ़ोटो लें")) }

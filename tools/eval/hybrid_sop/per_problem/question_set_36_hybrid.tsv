@@ -1,0 +1,36 @@
+question	concerns	expected
+Bacche ko khansi hai aur saans tez chal rahi hai. Kaunsi guide dekhu?	child cough and fast breathing	cough|pneumonia;fast breath|breathing|chest indrawing
+बच्चा दूध नहीं पी रहा है और बहुत सुस्त लग रहा है।	child not drinking milk|child very lethargic	feed|breast|drink|suck;letharg|sleepy|unconscious|danger sign
+A two-year-old child has loose motions. Which official guideline should an ASHA consult?	diarrhoea in a child	diarrh|loose|ors
+Pregnant lady ko chakkar aa raha hai. Iske liye ASHA guideline kahan hai?	dizziness in pregnancy	pregnan;dizz|anaemi|anemi|haemoglobin
+डिलीवरी के बाद माँ को बहुत ज्यादा खून आ रहा है। संबंधित निर्देश दिखाओ।	heavy bleeding after delivery	bleed|haemorrhage|hemorrhage|pph
+Bacche ke sharir par khujli hai, raat ko zyada hoti hai. Guide mein kya likha hai?	itching on the body that is worse at night	itch|scabies
+2 saal ke bacche ko khansi hai, saans tez hai aur loose motion bhi ho raha hai.	child cough|fast breathing in a child|loose motions in a child	cough|pneumonia;fast breath|breathing;diarrh|loose
+बच्चे को बुखार है, उल्टी हो रही है और वह दूध भी नहीं पी रहा। कौन सी गाइड देखनी चाहिए?	fever in a child|child vomiting|child not drinking milk	fever;vomit;feed|breast|drink
+A five-day-old baby is not feeding properly, appears unusually sleepy, and looks yellow. Show relevant official sections.	newborn not feeding properly|newborn unusually sleepy|newborn yellow skin	feed|suck|breast;letharg|sleepy|drowsy|unconscious|danger;jaundice|yellow
+Pregnant mahila ko chakkar aa raha hai, bahut kamzori hai aur pair mein sujan bhi hai.	dizziness in pregnancy|weakness in pregnancy|swelling of feet in pregnancy	pregnan;anaemi|anemi|dizz|weak;swell|oedema|edema
+बच्चा बहुत कमजोर लग रहा है, खाना नहीं खा रहा और वजन भी कम बताया गया है।	child weak and not eating|low weight in a child	eat|feed|appetite;weight|malnutri|underweight|wasting
+A newborn is breathing rapidly and is not feeding well. Locate all relevant newborn-care SOP sections.	newborn fast breathing|newborn not feeding well	fast breath|breathing|60;feed|suck|breast
+Baby 5 din ka hai aur peela lag raha hai, maa ko delivery ke baad bukhar hai.	newborn yellow skin|fever in mother after delivery	jaundice|yellow;fever
+माँ को डिलीवरी के बाद बुखार है, बच्चा दूध नहीं पी रहा और मुझे होम विजिट का फॉर्म भी भरना है।	fever in mother after delivery|newborn not feeding|home visit form	fever;feed|breast|suck;form|format|record
+A newborn is feeding poorly, the mother feels weak after delivery, and I need the home-visit recording instructions.	newborn feeding poorly|mother weak after delivery|home visit recording instructions	feed|breast|suck;weak|anaemi|anemi;record|format|form
+Ek ghar mein bacche ko loose motion hai, maa pregnant hai aur mujhe dono ki visit entry karni hai.	loose motions in a child|care of a pregnant woman|recording home visit entries	diarrh|loose;pregnan|antenatal;record|register|entry|diary
+बच्चे का टीका छूट गया है और माँ के प्रसव के बाद की विजिट भी करनी है। दोनों की गाइड दिखाओ।	missed vaccination of a child|postnatal visit for the mother	vaccin|immuni;postnatal|post-natal|after delivery|pnc
+I need newborn danger-sign guidance, postnatal mother visit instructions, and the correct HBNC recording format.	newborn danger signs|postnatal visit for the mother|HBNC recording format	danger sign;postnatal|post-natal|after delivery;hbnc|home based newborn|format
+Ghar visit kar liya, ab ASHA diary mein kya likhna hai?	what to write in the ASHA diary after a home visit	diary|record|register
+गर्भवती महिला की घर पर विजिट करने के बाद कौन सा रजिस्टर भरना है?	register to fill after home visit of a pregnant woman	register;pregnan|anc|antenatal
+Where can I find instructions for completing Column F in the relevant ASHA register?	instructions for Column F in the ASHA register	column
+HBNC visit mein ASHA ko kya kya record karna hai aur form kahan milega?	what to record during an HBNC visit|HBNC form	hbnc|home based newborn;record|format|form
+टीकाकरण के लिए ड्यू लिस्ट कैसे तैयार करनी है? सरकारी निर्देश दिखाओ।	preparing the immunisation due list	due ?list|due-list
+Find the official instructions for documenting a completed household visit and reporting to the ANM.	documenting a completed household visit|reporting to the ANM	record|register|diary|document;anm|report
+Bacche ka tika chhoot gaya. Ab kaunsi guideline dekhni hai?	missed vaccination of a child	vaccin|immuni;missed|drop.?out|left out|due
+दो महीने के बच्चे का टीका समय पर नहीं लगा। छूटे हुए टीके से संबंधित निर्देश कहाँ हैं?	missed vaccine of an infant	vaccin|immuni;missed|drop.?out|left out|due
+Show the official ASHA or immunisation-worker guidance on counselling a family that is hesitant about vaccination.	counselling a family hesitant about vaccination	vaccin|immuni;hesita|refus|counsel|myth|fear
+ASHA ko gaon mein TB patient ki follow-up ke liye kaunsi guide dekhni chahiye?	follow-up of a TB patient	tb|tubercul;follow|treatment|dots|adherence
+Bacche ko bukhar nahi hai, lekin doodh nahi pee raha aur sust hai.	child not drinking milk|child lethargic	feed|drink|breast;letharg|danger
+महिला को खून की कमी है या नहीं पता नहीं, लेकिन चक्कर आते हैं। संबंधित गाइड दिखाओ।	dizziness in a woman|anaemia	anaemi|anemi|dizz
+Baccha 1 saal ka hai... nahi, 8 mahine ka hai. Usko khansi aur loose motion hai.	cough in an infant|loose motions in an infant	cough|pneumonia;diarrh|loose
+The mother says the newborn is not crying, but I do not know the other observations. Find the relevant source without assuming anything else.	newborn not crying	cry|breath|asphyx|resusc
+Madam, baccha bahut sust hai. Samajh nahi aa raha kaunsi guide dekhu.	child very lethargic	letharg|danger sign|unconscious
+रात में घर के सभी लोगों को खुजली होती है। इस बारे में आशा गाइड में क्या निर्देश हैं?	itching at night in all family members	itch|scabies
+Ek patient ne TB ki dawa beech mein chhod di, aur mujhe follow-up aur reporting ki guide chahiye.	TB patient stopped medicines midway|TB patient follow-up|TB reporting	tb|tubercul;interrupt|stopp|default|missed|adherence|follow;report

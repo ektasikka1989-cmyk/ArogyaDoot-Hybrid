@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -289,11 +290,19 @@ class Phase1FeatureBundle(private val context: Context) {
      * Warms the KB search sessions (E5 first embedding + re-ranker verification) so the
      * first question does not pay for them. Best-effort; never fails warm-up.
      */
+    private val sopWarmStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
     suspend fun warmKnowledgeSearch(): Boolean = withContext(Dispatchers.IO) {
         val t = System.currentTimeMillis()
         val e5 = runCatching { semanticEngine.embed("query: warmup") != null }.getOrDefault(false)
         runCatching { genericKnowledgeDb.warmSearchSessions() }
-        Log.i(TAG, "KB_SEARCH_WARM ms=${System.currentTimeMillis() - t} e5=$e5")
+        // 29 Nov 2026: Ask SOP's passage index, BM25 index and re-ranker session are loaded in the background now, not on the
+        // first question. Not awaited: callers of the warm-up (the guided demo's start) do not wait for it; started once.
+        val sop = activeKnowledgePack == ActiveKnowledgePack.GENERIC && knowledgeEnabled && sopWarmStarted.compareAndSet(false, true)
+        if (sop) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
+            if (!runCatching { genericKnowledgeDb.warmSopSearch() }.getOrDefault(false)) sopWarmStarted.set(false)   // retried on the next warm-up
+        }
+        Log.i(TAG, "KB_SEARCH_WARM ms=${System.currentTimeMillis() - t} e5=$e5 sopWarmStarted=$sop")
         e5
     }
 

@@ -36,6 +36,24 @@ object ArogyaFlags {
     @Volatile var r10WideCloud = true        // Cloud first uses the 12 x 1600 set (else narrow)
     @Volatile var r11LowReasoning = true     // Spark KB answers: minimal reasoning + type-fit ceiling
     // Ask SOP conversation (item 1): follow-ups carry the last 2 exchanges.
+    /** 29 Nov 2026: Ask SOP answers a question with 2-3 problems one problem at a time (hybrid build). OFF by default:
+     *  measured on 50 laptop questions (tools/eval/hybrid_sop/e2e) it answered fewer correctly (38%) than one answer. */
+    @Volatile var sopPerProblem = false
+    /** 29 Nov 2026: Ask SOP writes ONE answer from the whole 6-passage re-ranker shortlist, without the picking call
+     *  (hybrid build). Measured on the same 50 questions: 62% correct vs 42% with the pick of 3 (multi-problem 58% vs 33%),
+     *  and one model call fewer. The largest prompt is about 2,550 of Gemini Nano's 4,000 tokens. */
+    @Volatile var sopAnswerFromShortlist = true
+    /** 29 Nov 2026 (project owner: a better prompt for Nano): Ask SOP's answer prompt V2 (SopRagAnswer.INSTRUCTIONS_V2):
+     *  plainer steps, explicit format, answer language named by the app. Measured on the 50 laptop questions:
+     *  Hindi questions answered in Hindi 12/15 (was 1/15), no-answer 1 (was 5), wrong or no answer 4 (was 9). */
+    @Volatile var sopPromptV2 = true
+    /** 29 Nov 2026 (project owner: "REFER TODAY shows up too often"): with prompt V2 the model also writes SICK NOW: YES/NO
+     *  (does her question describe a patient with a problem now?); REFER TODAY on a SICK NOW: NO question is shown as
+     *  Information (SopRagAnswer.SICK_FIRST_FORMAT). */
+    @Volatile var sopSickCheck = true
+    /** 29 Nov 2026 (project owner: guide search felt slow): while the planner runs, the worker's own words are searched and
+     *  their (question, passage) re-ranker pairs are read ahead (SopOnDeviceRag.prefetch). Same results, less waiting. */
+    @Volatile var sopPrefetch = true
     @Volatile var sopFollowUpContext = true  // retrieval + answer context for evidence-gated follow-ups
     // Speed work.
     @Volatile var speedStreamCloud = true    // stream Spark drafts into the card while checking

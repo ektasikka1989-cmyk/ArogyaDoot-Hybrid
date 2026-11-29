@@ -306,6 +306,22 @@ fun SopWorking(hindi: Boolean) {
                     if (i == current) Text("${seconds}s", style = MaterialTheme.typography.labelMedium)
                 }
             }
+            // 29 Nov 2026 (project owner): one problem at a time — each problem's answer is shown as soon as it is ready.
+            val live = SopLive.work
+            if (live != null && live.problems.size >= 2) live.problems.forEachIndexed { i, p ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (p.status) {
+                        SopProblemAnswers.DONE -> Text("✓", color = Color(0xFF15803D), fontWeight = FontWeight.Bold, modifier = Modifier.width(16.dp))
+                        SopProblemAnswers.WORKING -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        SopProblemAnswers.WAITING -> Text("○", color = MaterialTheme.colorScheme.outline, modifier = Modifier.width(16.dp))
+                        else -> Text("–", color = MaterialTheme.colorScheme.outline, modifier = Modifier.width(16.dp))
+                    }
+                    Text("${i + 1}. ${p.name}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                }
+                if (p.status == SopProblemAnswers.DONE) Text(sopSummaryText(p.answer), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 24.dp))
+                else if (p.status == SopProblemAnswers.NOT_FOUND) Text(if (hindi) "चुने गए गाइड पन्नों में इसका जवाब नहीं मिला।" else "Not found in the guideline pages chosen for it.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 24.dp))
+            }
             if (seconds > 60) Text(if (hindi) "फ़ोन पर इसमें तीन मिनट तक लग सकते हैं।" else "On the phone this can take up to three minutes.", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -931,6 +947,11 @@ internal fun sopPassageDisplay(text: String, heading: String = ""): String {
 }
 
 /** Processing stage of the current Ask SOP request, read from the engine trace (0 = understanding the question). */
+/** 29 Nov 2026: the working notebook of the Ask SOP question being answered (one problem at a time), for the progress card. */
+object SopLive {
+    var work by mutableStateOf<SopProblemAnswers.Work?>(null)
+}
+
 object SopProgress {
     var stage by mutableIntStateOf(0)
     fun from(event: String) {

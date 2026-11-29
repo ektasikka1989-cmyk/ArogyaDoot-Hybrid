@@ -517,7 +517,7 @@ fun SettingsDialog(
                                 busy -> modelStatusText
                                 gemmaDisconnected -> tr("Gemini Nano is switched off (see More)", "Gemini Nano बंद है (और देखें)")
                                 failed -> modelStatusText.removePrefix("Local model failed: ").removePrefix("✗ ").take(160)
-                                gemmaInstalled -> modelStatusText.ifBlank { "Loading ${modelName.ifBlank { "Gemma" }}…" }
+                                gemmaInstalled -> modelStatusText.ifBlank { "Loading ${modelName.ifBlank { if (ArogyaFlags.googleHybrid) "Gemini Nano" else "Gemma" }}…" }
                                 else -> tr("Not installed — install the Gemini Nano model in Setup", "इंस्टॉल नहीं — सेटअप में Gemini Nano मॉडल इंस्टॉल करें")
                             },
                             ok = modelLoaded, warn = (gemmaInstalled || busy) && !failed && !gemmaDisconnected
@@ -530,11 +530,12 @@ fun SettingsDialog(
                                     onPhoneEngineChanged?.invoke()
                                 })
                             }
-                            OutlinedButton(onClick = { modelPicker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) {
+                            // BuildHybridAI build: Gemini Nano comes from Android AICore (✨ AI → Setup), not from a file.
+                            if (!ArogyaFlags.googleHybrid) OutlinedButton(onClick = { modelPicker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) {
                                 Text(tr("Install a Gemma .litertlm file from this phone", "इस फ़ोन से Gemma .litertlm फ़ाइल इंस्टॉल करें"), fontSize = 12.sp)
                             }
                             val (lastSource, lastTime) = modelFileManager?.getLastAnswerSource() ?: (ModelSource.GEMMA_3N_E2B to 0L)
-                            if (lastTime > 0L) Text(
+                            if (lastTime > 0L && !ArogyaFlags.googleHybrid) Text(
                                 tr("Last answer: ${lastSource.detailText} at ", "पिछला जवाब: ${lastSource.detailText}, समय ") + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(lastTime)),
                                 color = SetMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace
                             )
@@ -566,7 +567,7 @@ fun SettingsDialog(
                     }
 
                     // ── 3. Online AI ──
-                    if (ArogyaFlags.googleHybrid) SettingsCard(tr("Online AI (optional)", "ऑनलाइन AI (वैकल्पिक)"), tr("Gemini in the cloud through Firebase AI Logic — no key to enter. Phone and Aadhaar numbers are removed from text before it is sent; photos are sent only if you allow it below.", "Firebase AI Logic से क्लाउड में Gemini — कोई key नहीं डालनी। भेजने से पहले टेक्स्ट से फ़ोन और आधार नंबर हटाए जाते हैं; फ़ोटो तभी भेजी जाती हैं जब आप नीचे अनुमति दें।")) {
+                    if (ArogyaFlags.googleHybrid) SettingsCard(tr("Online AI (optional)", "ऑनलाइन AI (वैकल्पिक)"), tr("Gemini in the cloud through Firebase AI Logic — no key to enter. Phone and Aadhaar numbers are removed from text before it is sent. Card, ID and person photos always stay on this phone; only a medicine-label photo can be read online (in Cloud first, or when you press Read online).", "Firebase AI Logic से क्लाउड में Gemini — कोई key नहीं डालनी। भेजने से पहले टेक्स्ट से फ़ोन और आधार नंबर हटाए जाते हैं। कार्ड, पहचान-पत्र और व्यक्ति की फ़ोटो हमेशा इसी फ़ोन पर रहती हैं; सिर्फ़ दवा के लेबल की फ़ोटो ऑनलाइन पढ़ी जा सकती है (Cloud first में, या जब आप Read online दबाएँ)।")) {
                         SettingsStatus(groqStatusText, ok = groqKeyConfigured && groqStatusText.contains("Connected", true), warn = groqKeyConfigured)
                         OutlinedButton(onClick = { onTestGroq?.invoke() }, enabled = groqKeyConfigured, modifier = Modifier.fillMaxWidth()) { Text(tr("Test Gemini (cloud)", "Gemini (क्लाउड) जाँचें")) }
                     } else

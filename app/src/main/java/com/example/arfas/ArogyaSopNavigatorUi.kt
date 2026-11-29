@@ -372,6 +372,7 @@ fun SopNavSourceReader(src: SopNavSource, ai: ArogyaVisitAi?, hindi: Boolean, on
     var pdfBusy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var pdfNote by remember(src) { mutableStateOf("") }
+    var webFetch by remember(src) { mutableStateOf<String?>(null) }
     fun tr(en: String, hi: String) = if (hindi) hi else en
     // 24 Nov 2026 (project owner: the PDF did not open): a copy already on the phone can be used, fully offline.
     val pickPdf = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -447,10 +448,11 @@ fun SopNavSourceReader(src: SopNavSource, ai: ArogyaVisitAi?, hindi: Boolean, on
                                             "⚠ वेबसाइट पर अब इस PDF का नया संस्करण है, इसलिए पन्ना संख्या गाइड से अलग हो सकती है।")
                                     }
                                     catch (e: SopNavPdfCache.WebPageNotPdf) {
-                                        // The site wants a browser (consent or bot check): hand the link to Chrome, which can download it.
-                                        ArogyaSpeakers.stopAll(); ArogyaOpenLink.open(ctx, src.url + "#page=" + (pdfPage + 1), hindi)
-                                        error = tr("The website opens this PDF only in a browser, so it was opened in Chrome. After it downloads there, tap “Use a copy saved on this phone” to keep it in the app.",
-                                            "यह वेबसाइट PDF सिर्फ़ ब्राउज़र में खोलती है, इसलिए Chrome में खोली गई। वहाँ डाउनलोड होने के बाद “फ़ोन में सेव कॉपी चुनें” दबाएँ।") }
+                                        // 28 Nov 2026 (owner: "I should see the actual PDF inside the app"): the site wants a browser (consent or bot
+                                        // check), so the page is opened in the app's own browser view below; its download is saved and shown here.
+                                        webFetch = src.url
+                                        error = tr("The website needs its own page first. It is opening below inside the app; if it asks you to tap or confirm, do it — the PDF then opens here.",
+                                            "वेबसाइट पहले अपना पन्ना खोलती है। वह नीचे ऐप के अंदर खुल रहा है; अगर टैप या पुष्टि माँगे तो करें — फिर PDF यहीं खुलेगी।") }
                                     catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                                         error = tr("The guide's website did not send the PDF within 90 seconds. Try again on Wi-Fi, or use a copy saved on this phone.",
                                             "गाइड की वेबसाइट ने 90 सेकंड में PDF नहीं भेजी। Wi-Fi पर फिर कोशिश करें, या फ़ोन में सेव कॉपी चुनें।") }
@@ -462,6 +464,37 @@ fun SopNavSourceReader(src: SopNavSource, ai: ArogyaVisitAi?, hindi: Boolean, on
                                 }
                             }) { Text(if (pdfBusy) tr("Downloading the original PDF…", "मूल PDF डाउनलोड हो रही है…") else tr("Open the original PDF at page ${pdfPage + 1}", "मूल PDF पन्ना ${pdfPage + 1} पर खोलें")) }
                             if (pdfBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            // 28 Nov 2026: the site's own page inside the app; a PDF it starts downloading is fetched with the
+                            // same cookies and browser name, saved like any other copy and shown in the app.
+                            webFetch?.let { startUrl ->
+                                androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxWidth().height(360.dp), factory = { c ->
+                                    android.webkit.WebView(c).apply {
+                                        settings.javaScriptEnabled = true
+                                        settings.domStorageEnabled = true
+                                        webViewClient = android.webkit.WebViewClient()
+                                        setDownloadListener { dlUrl, ua, _, mime, _ ->
+                                            if (!dlUrl.startsWith("https://")) return@setDownloadListener
+                                            val cookie = android.webkit.CookieManager.getInstance().getCookie(dlUrl)
+                                            scope.launch {
+                                                pdfBusy = true
+                                                try {
+                                                    val (f, exact) = SopNavPdfCache.downloadDetailed(ctx, dlUrl, sourceSha256, cookie, ua, triedLink = true)
+                                                    val dest = if (dlUrl.substringBefore('#') == src.url.substringBefore('#')) f
+                                                        else SopNavPdfCache.importFile(ctx, src.url, f, sourceSha256).first
+                                                    pdfFile = dest; webFetch = null; error = ""
+                                                    if (!exact) pdfNote = tr("⚠ The website now has a newer edition of this PDF, so the page number may differ from the guide's.",
+                                                        "⚠ वेबसाइट पर अब इस PDF का नया संस्करण है, इसलिए पन्ना संख्या गाइड से अलग हो सकती है।")
+                                                } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                                                    error = tr("The PDF could not be saved from the website: ", "वेबसाइट से PDF सेव नहीं हुई: ") + (e.message ?: e.javaClass.simpleName).take(120)
+                                                } finally { pdfBusy = false }
+                                            }
+                                        }
+                                        loadUrl(startUrl.substringBefore('#'))
+                                    }
+                                })
+                                TextButton(onClick = { webFetch = null; ArogyaSpeakers.stopAll(); ArogyaOpenLink.open(ctx, src.url + "#page=" + (pdfPage + 1), hindi) }) {
+                                    Text(tr("Open in Chrome instead", "इसके बजाय Chrome में खोलें")) }
+                            }
                             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             OutlinedButton(enabled = !pdfBusy, modifier = Modifier.fillMaxWidth(), onClick = { pickPdf.launch(arrayOf("application/pdf")) }) {
                                 Text(tr("📂 Use a copy saved on this phone", "📂 फ़ोन में सेव कॉपी चुनें")) }

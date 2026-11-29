@@ -14,7 +14,9 @@ object SopRagAnswer {
     /** Follow-up dimension: the passages give different instructions and her question does not say which applies. */
     const val DIFFERENCE = "guideline_difference"
 
-    internal fun text(s: SopNavSource) = (s.heading.trim() + "\n" + s.passage.trim()).trim()
+    private fun text(s: SopNavSource) = (s.heading.trim() + "\n" + s.passage.trim()).trim()
+    /** The passage text the re-ranker reads (same as [chooseWithConcerns]); used to score pairs ahead of time. */
+    fun rerankText(s: SopNavSource): String = text(s)
 
     /**
      * Ranks [pool] (E5 lane order, distinct) for the worker's question and each planned concern and keeps at most [k].
@@ -80,9 +82,9 @@ How to answer:
 2. Find what the passages say for this patient and these problems. If a passage is about a different group of people (for example children when the patient is an adult) or about a different problem, do not use it.
 3. Write practical steps she can follow now: what to check, what to do, and when and where to refer. If the patient has a danger sign that needs urgent referral, say that first.
 4. Cover every problem she asked about. If the passages say nothing about one of them, say so for that problem.
-5. Give a medicine dose only if a passage gives it for this patient's age or weight, and copy the numbers exactly. When a passage says a step is only for some people (an age group, a stage of pregnancy), say whom it is for.
-6. Use only information from the passages. Do not add anything from your own knowledge. Do not say the ASHA does a task (uses an app or record, gives a medicine) unless a passage says so. Do not copy forms, checklists or long lists that do not fit her question.
-7. End every sentence with the number of the passage that says it, like [2]. If no passage says it, leave it out.
+5. Give a medicine dose only if a passage gives it for this patient's age or weight, and copy the numbers exactly.
+6. Use only information from the passages. Do not add anything from your own knowledge. Do not copy forms, checklists or long lists that do not fit her question.
+7. Put the passage number after each fact, like [2].
 8. Write in the same language and script as her question (Hindi, Roman Hindi, Hinglish or English), in simple words. The passages are in English; translate what you use.
 9. Use only the passages that are about her situation (the same person, condition and stage). Ignore any passage about something else, even if it was given. If none is about her situation, tell her in one sentence that the guidelines found do not cover it.
 10. Begin with one line, always in English: ACTION: followed by exactly one of REFER TODAY, TELL THE ANM, CARE AT HOME or INFORMATION, as the passages say for this patient. Then write the answer.
@@ -98,32 +100,100 @@ Keep the answer short and clear: a few sentences or a short numbered list."""
     const val ACTION_HOME = "home"
     const val ACTION_INFO = "info"
     private val ACTION_LINE = Regex("(?i)^[\\s*#_-]*ACTION\\s*[:\uFF1A]\\s*\\**\\s*(REFER TODAY|TELL THE ANM|CARE AT HOME|INFORMATION)\\b.*$")
+    private val LABELS = Regex("(?i)REFER TODAY|TELL THE ANM|CARE AT HOME|INFORMATION")
+    private val SICK_LINE = Regex("(?i)^[\\s*#_-]*SICK NOW\\s*[:\uFF1A]\\s*\\**\\s*(YES|NO)\\b.*$")
 
-    /** (action, answer without the ACTION line). Only the first three non-blank lines are looked at; no line = "". */
+    /** (action, answer without the ACTION line). Only the first three non-blank lines are looked at; no line = "".
+     *  With [sickCheck] a "SICK NOW: YES/NO" line among them is also taken off (see [SICK_FIRST_FORMAT]). */
     fun splitAction(raw: String): Pair<String, String> {
         val lines = raw.lines()
-        val idx = lines.withIndex().filter { it.value.isNotBlank() }.take(3).firstOrNull { ACTION_LINE.matches(it.value.trim()) }?.index
-            ?: return "" to raw
-        val word = ACTION_LINE.find(lines[idx].trim())!!.groupValues[1].uppercase()
-        val code = when (word) { "REFER TODAY" -> ACTION_REFER; "TELL THE ANM" -> ACTION_ANM; "CARE AT HOME" -> ACTION_HOME; else -> ACTION_INFO }
-        return code to lines.filterIndexed { i, _ -> i != idx }.joinToString("\n").trim()
-    }
-
-    fun prompt(original: String, replies: List<String>, passages: List<SopNavSource>): String {
-        val quotes = passages.mapIndexed { i, s -> "[${i + 1}] (${s.title}, page ${s.page ?: "?"})\n${text(s)}" }.joinToString("\n\n")
-        val added = replies.filter { it.isNotBlank() }.joinToString("") { "\nShe later added: ${it.trim()}" }
-        return "$INSTRUCTIONS\n\nGuideline passages:\n$quotes\n\nASHA worker's question: ${original.trim()}$added\n\n${languageLine(original)}"
+        val top = lines.withIndex().filter { it.value.isNotBlank() }.take(3)
+        val sickIdx = if (sickCheck) top.firstOrNull { SICK_LINE.matches(it.value.trim()) }?.index else null
+        val sickNo = sickIdx != null && SICK_LINE.find(lines[sickIdx].trim())!!.groupValues[1].equals("NO", true)
+        val idx = top.firstOrNull { ACTION_LINE.matches(it.value.trim()) }?.index
+        if (idx == null && sickIdx == null) return "" to raw
+        val rest = lines.filterIndexed { i, _ -> i != idx && i != sickIdx }.joinToString("\n").trim()
+        if (idx == null) return "" to rest
+        // 29 Nov 2026: a line that names more than one label ("CARE AT HOME, REFER TODAY", seen in tests) counts as the most
+        // urgent of them, never the mildest.
+        val codes = LABELS.findAll(lines[idx].substringAfter(':').substringAfter('\uFF1A')).map { m ->
+            when (m.value.uppercase()) { "REFER TODAY" -> ACTION_REFER; "TELL THE ANM" -> ACTION_ANM; "CARE AT HOME" -> ACTION_HOME; else -> ACTION_INFO }
+        }.toList()
+        val code = listOf(ACTION_REFER, ACTION_ANM, ACTION_HOME, ACTION_INFO).firstOrNull { it in codes } ?: ACTION_INFO
+        // 29 Nov 2026: a question the model itself marked as describing no patient with a problem now (SICK NOW: NO) is not
+        // shown as "Refer today" but as information. Any referral the passages mention stays in the cited points.
+        return (if (sickNo && code == ACTION_REFER) ACTION_INFO else code) to rest
     }
 
     /**
-     * 28 Nov 2026 (first Gemini Nano answer in airplane mode): an English question was answered in Roman Hindi; the small
-     * model did not apply rule 8 by itself. The app already knows the question's script, so the language is named once
-     * more at the end of the prompt, where a small model follows it. Rule 8 itself is unchanged.
+     * 29 Nov 2026 (project owner: "one last attempt, a better prompt for Nano"): a shorter answer prompt written for
+     * small on-device models. Same rules as [INSTRUCTIONS] (only these passages, right patient, cite every point, cover
+     * every problem, ACTION line first), written as fewer, plainer steps with an explicit output format, plus the
+     * answer language stated by the app from the question's script (a small model ignored "same language as her
+     * question" for almost every Hindi and Hinglish question). No disease or symptom words. Switch: [useV2].
      */
-    fun languageLine(original: String): String = when (SopRagLanguage.style(original)) {
-        SopRagLanguage.Style.HINDI_SCRIPT -> "Write the answer in Hindi, in Devanagari script."
-        SopRagLanguage.Style.ROMAN_HINDI -> "Write the answer in Roman Hindi (Hindi words in English letters), like her question."
-        else -> "Write the answer in English, like her question."
+    const val INSTRUCTIONS_V2 = """You help an ASHA worker in a village in India. Answer her question using ONLY the guideline passages below.
+
+Steps:
+1. Find who the patient is (newborn, child and age, adolescent, pregnant woman, mother after delivery, adult or elderly) and every problem she mentions.
+2. Read all passages. Use the passages about this kind of patient and these problems. Skip a passage about a different patient or problem, even if it was given.
+3. If a passage says her patient's problem is a danger sign or needs referral, say first that she must refer, and where.
+4. Copy numbers exactly as the passage writes them: doses, ages, days, weeks, and how often (daily, weekly).
+5. Cover every problem she asked about. If no passage covers one of them, say so in one short line. Most questions are answered by at least one passage.
+6. Do not add anything that is not in the passages.
+
+Write exactly in this format:
+ACTION: one of REFER TODAY, TELL THE ANM, CARE AT HOME, INFORMATION
+(REFER TODAY only when a passage says this patient must be referred now. INFORMATION for questions about a schedule, a dose, or how to do a task.)
+Then 2 to 6 short numbered points. End every point with the number of the passage it comes from, like [2]."""
+
+    /**
+     * 29 Nov 2026 (project owner: "REFER TODAY shows up too often"). Measured with prompt V2 on 50 questions (Gemma 3n
+     * standing in for Nano): REFER TODAY on 34 of 50, including 6 of 20 questions that only ask for a fact, a schedule or
+     * a method (IFA tablets, first breastfeed, finding a low-birth-weight baby, MUAC, TT timing, malaria test); all 17
+     * emergencies were labelled REFER. With [sickCheck] the model first answers one plain question about her question
+     * (not the passages): SICK NOW, does she describe a patient with a problem now? A REFER TODAY label on a question the
+     * model marked SICK NOW: NO is shown as Information ([splitAction]). Both lines come first, so a reply cut short or
+     * stopped at a repetition loop keeps them (tested: writing the label last lost it on such replies). No disease or
+     * symptom words; the answer text is unchanged.
+     */
+    const val SICK_FIRST_FORMAT = """Write exactly in this format:
+SICK NOW: YES if her question describes a patient who has a problem now, NO if she only asks for a fact, a schedule, a dose or how to do a task
+ACTION: one of REFER TODAY, TELL THE ANM, CARE AT HOME, INFORMATION
+(REFER TODAY only when a passage says this patient must be referred now. INFORMATION for questions about a schedule, a dose, or how to do a task.)
+Then 2 to 6 short numbered points. End every point with the number of the passage it comes from, like [2]."""
+
+    /** true = prompt V2 with the SICK NOW line ([SICK_FIRST_FORMAT]; set from ArogyaFlags.sopSickCheck). */
+    @Volatile var sickCheck = false
+
+    /** Prompt V2 instructions with the output format in use. */
+    fun instructionsV2(): String = if (!sickCheck) INSTRUCTIONS_V2 else INSTRUCTIONS_V2.substringBefore("Write exactly in this format:") + SICK_FIRST_FORMAT
+
+    /** Answer language named by the app from the question's script (prompt V2). */
+    fun answerLanguage(original: String): String = when (SopRagLanguage.style(original)) {
+        SopRagLanguage.Style.HINDI_SCRIPT -> "Hindi, in Devanagari script"
+        SopRagLanguage.Style.ROMAN_HINDI -> "Roman Hindi (Hindi words written in English letters), like her question"
+        else -> "simple English"
+    }
+
+    /** true = [INSTRUCTIONS_V2] (set from ArogyaFlags.sopPromptV2 in the hybrid build). */
+    @Volatile var useV2 = false
+
+    fun promptV2(original: String, replies: List<String>, passages: List<SopNavSource>): String {
+        val quotes = passages.mapIndexed { i, s -> "[${i + 1}] (${s.title}, page ${s.page ?: "?"})\n${text(s)}" }.joinToString("\n\n")
+        val added = replies.filter { it.isNotBlank() }.joinToString("") { "\nShe later added: ${it.trim()}" }
+        return "${instructionsV2()}\n\nGuideline passages:\n$quotes\n\nASHA worker's question: ${original.trim()}$added" +
+            (if (sickCheck) "\n\nNow write the SICK NOW and ACTION lines in English, then the numbered points in ${answerLanguage(original)}."
+            else "\n\nNow write the ACTION line in English, then the numbered points in ${answerLanguage(original)}.")
+    }
+
+    fun prompt(original: String, replies: List<String>, passages: List<SopNavSource>): String =
+        if (useV2) promptV2(original, replies, passages) else promptV1(original, replies, passages)
+
+    fun promptV1(original: String, replies: List<String>, passages: List<SopNavSource>): String {
+        val quotes = passages.mapIndexed { i, s -> "[${i + 1}] (${s.title}, page ${s.page ?: "?"})\n${text(s)}" }.joinToString("\n\n")
+        val added = replies.filter { it.isNotBlank() }.joinToString("") { "\nShe later added: ${it.trim()}" }
+        return "$INSTRUCTIONS\n\nGuideline passages:\n$quotes\n\nASHA worker's question: ${original.trim()}$added"
     }
 
     /**
@@ -145,11 +215,11 @@ Keep the answer short and clear: a few sentences or a short numbered list."""
             "- Write one short line per point and put the passage number after it, like [2].\n" +
             "- Write in the same language and script as her question, in simple words. The passages are in English; translate what you use.\n" +
             "- If the passages say nothing about this, write only: NONE" +
-            prompt(original, replies, passages).removePrefix(INSTRUCTIONS)
+            promptV1(original, replies, passages).removePrefix(INSTRUCTIONS)
 
     /** Lines of a part that are shown: each must cite one of the [count] passages; "NONE" or nothing cited -> "". */
     fun sectionLines(raw: String, count: Int): String {
-        val text = trimLoop(raw).replace("**", "")
+        val text = asciiCites(trimLoop(raw).replace("**", ""))
         if (text.lines().map { it.trim() }.firstOrNull { it.isNotBlank() }?.trim('.', ' ')?.equals("NONE", true) == true) return ""
         return text.lines().map { it.trim() }.filter { line ->
             Regex("\\[([\\d,\\s]+)]").findAll(line).flatMap { m -> Regex("\\d+").findAll(m.groupValues[1]).map { it.value.toInt() } }.any { it in 1..count }
@@ -161,26 +231,9 @@ Keep the answer short and clear: a few sentences or a short numbered list."""
      * Lines citing a passage that was sent are kept (numbers outside 1..[count] are removed from them); headings and
      * blank lines stay; any other line is dropped. "" when nothing cited is left.
      */
-    /**
-     * 28 Nov 2026: Gemini writes passage numbers in other shapes ("[Passage 2]", "[2-4]", "【2】"). They are rewritten to the
-     * app's own "[2]" / "[2, 3, 4]" form so the citation checks read them. Only the bracket form changes, never a number;
-     * numbers outside 1..[count] are left as written (the checks then ignore them).
-     */
-    const val UNCITED_RETRY_LINE = "Your reply had no passage numbers. Write the answer again from the passages above. End every sentence with the number of the passage that says it, like [2]. If no passage says it, leave it out."
-
-    fun normalizeCitations(text: String, count: Int): String {
-        var out = text.replace('【', '[').replace('】', ']')
-        out = Regex("\\[\\s*(?:passage|source|ref|reference|अंश|स्रोत)\\s*#?\\s*(\\d+)\\s*]", RegexOption.IGNORE_CASE).replace(out) { "[" + it.groupValues[1] + "]" }
-        out = Regex("\\[\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*]").replace(out) { m ->
-            val a = m.groupValues[1].toInt(); val b = m.groupValues[2].toInt()
-            if (a in 1..count && b in a..count && b - a <= 8) (a..b).joinToString(", ", "[", "]") else m.value
-        }
-        return out
-    }
-
     fun onlineCited(answer: String, count: Int): String {
         val num = Regex("\\[([\\d,\\s]+)]")
-        val kept = answer.lines().mapNotNull { line ->
+        val kept = asciiCites(answer).lines().mapNotNull { line ->
             val t = line.trim()
             when {
                 t.isBlank() -> ""
@@ -227,6 +280,10 @@ Keep the answer short and clear: a few sentences or a short numbered list."""
         }
         return -1
     }
+
+    /** 29 Nov 2026: citation markers written with Hindi digits ([१], [२, ३]) read as [1], [2, 3]; nothing else is changed
+     *  (before, a Hindi section whose lines cited [१] was dropped as "cites nothing"). */
+    fun asciiCites(t: String): String = Regex("\\[[\\p{Nd},\\s]+]").replace(t) { SopRagLanguage.digits(it.value) }
 
     fun trimLoop(raw: String): String = loopCut(raw).let { if (it >= 0) raw.substring(0, it).trimEnd() else raw.trim() }
 }

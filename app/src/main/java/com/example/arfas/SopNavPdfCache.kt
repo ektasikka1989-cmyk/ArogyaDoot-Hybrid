@@ -55,7 +55,16 @@ object SopNavPdfCache {
     }
 
     /** The worker explicitly requests a PDF download; reject a catalog-hash mismatch. */
-    /** The website answered with a web page (a sign-in, consent or bot check) instead of the PDF: open it in the browser. */
+    /** A link to a PDF on an HTML landing page: the one with the same file name as [original] first, else the only .pdf link. */
+    internal fun pdfLinkIn(html: String, base: URL, original: String): String? {
+        val links = Regex("(?i)(?:href|src)\\s*=\\s*[\"']([^\"'#]+?\\.pdf(?:\\?[^\"'#]*)?)[\"']").findAll(html)
+            .mapNotNull { m -> runCatching { URL(base, m.groupValues[1].replace("&amp;", "&")).toString() }.getOrNull() }
+            .filter { it.startsWith("https://") }.distinct().toList()
+        val name = original.substringBefore('#').substringBefore('?').substringAfterLast('/').lowercase()
+        return links.firstOrNull { it.substringBefore('?').substringAfterLast('/').lowercase() == name } ?: links.singleOrNull()
+    }
+
+    /** The website answered with a web page (a sign-in, consent or bot check) instead of the PDF: the app's browser view gets it. */
     class WebPageNotPdf(message: String) : Exception(message)
 
     suspend fun download(context: Context, url: String, catalogSha256: String = ""): File = downloadDetailed(context, url, catalogSha256).first
@@ -66,7 +75,8 @@ object SopNavPdfCache {
      * the "other copy" (exactly like a copy the worker attaches) and opened with a note that the page may differ.
      * Returns the file and whether it is the exact indexed version.
      */
-    suspend fun downloadDetailed(context: Context, url: String, catalogSha256: String = ""): Pair<File, Boolean> = withContext(Dispatchers.IO) {
+    suspend fun downloadDetailed(context: Context, url: String, catalogSha256: String = "", cookie: String? = null,
+                                 userAgent: String? = null, triedLink: Boolean = false): Pair<File, Boolean> = withContext(Dispatchers.IO) {
         require(url.startsWith("https://")) { "Only secure HTTPS source links can be downloaded." }
         validatedCached(context, url, catalogSha256)?.let { return@withContext it to true }
         val target = cacheFile(context, url)
@@ -78,7 +88,9 @@ object SopNavPdfCache {
         connection.instanceFollowRedirects = true
         // 24 Nov 2026 (project owner: the PDF opened in a browser but not from the app): some government sites refuse
         // requests that do not look like a browser. Ask the way a phone browser does.
-        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
+        connection.setRequestProperty("User-Agent", userAgent ?: "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36")
+        // 28 Nov 2026: a download started from the app's own browser view carries that view's cookies (consent / bot check passed).
+        if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
         connection.setRequestProperty("Accept", "application/pdf,application/octet-stream;q=0.9,*/*;q=0.8")
         connection.setRequestProperty("Accept-Language", "en-IN,en;q=0.9,hi;q=0.8")
         try {
@@ -101,7 +113,20 @@ object SopNavPdfCache {
             require(tmp.length() >= 8) { "Downloaded file is empty." }
             val magic = ByteArray(5)
             tmp.inputStream().use { require(it.read(magic) == 5) }
-            if (magic.toString(Charsets.US_ASCII) != "%PDF-") throw WebPageNotPdf("The website sent a web page, not the PDF.")
+            if (magic.toString(Charsets.US_ASCII) != "%PDF-") {
+                // 28 Nov 2026 (owner: the PDF must open inside the app): a landing page often links the real PDF. Follow
+                // one link to a .pdf on that page (same file name first); otherwise the app's browser view is used.
+                val link = if (triedLink || tmp.length() > 2_000_000) null else pdfLinkIn(tmp.readText(Charsets.ISO_8859_1), connection.url, url)
+                if (link != null) {
+                    tmp.delete(); connection.disconnect()
+                    return@withContext downloadDetailed(context, link, catalogSha256, cookie, userAgent, triedLink = true).let { (f, exact) ->
+                        val dest = if (exact) target else File(target.parentFile, key(url) + ".other.pdf")
+                        if (f != dest) { f.copyTo(dest, overwrite = true) }
+                        dest to exact
+                    }
+                }
+                throw WebPageNotPdf("The website sent a web page, not the PDF.")
+            }
             val expected = validSha(catalogSha256)
             val exact = expected.isBlank() || sha256(tmp) == expected
             val dest = if (exact) target else File(target.parentFile, key(url) + ".other.pdf")
@@ -132,6 +157,17 @@ object SopNavPdfCache {
             val exact = expected.isBlank() || sha256(tmp) == expected
             val target = if (exact && url.startsWith("https://")) cacheFile(context, url) else File(dir, key(url) + ".other.pdf")
             if (!tmp.renameTo(target)) { tmp.copyTo(target, overwrite = true); tmp.delete() }
+            target to (exact && expected.isNotBlank())
+        }
+
+    /** Like [importLocal], for a PDF already saved by the app (a download from the website's own page). */
+    suspend fun importFile(context: Context, url: String, file: File, catalogSha256: String = ""): Pair<File, Boolean> =
+        withContext(Dispatchers.IO) {
+            val dir = File(context.filesDir, "asha_sop_offline_pdfs").apply { mkdirs() }
+            val expected = validSha(catalogSha256)
+            val exact = expected.isBlank() || sha256(file) == expected
+            val target = if (exact && url.startsWith("https://")) cacheFile(context, url) else File(dir, key(url) + ".other.pdf")
+            if (file.absolutePath != target.absolutePath) file.copyTo(target, overwrite = true)
             target to (exact && expected.isNotBlank())
         }
 
