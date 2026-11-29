@@ -47,7 +47,7 @@ flowchart TD
 
 When full and masked prompts differ, the policy uses separate local-only and cloud-only requests rather than allowing an unmasked prompt to fall back automatically. Masking is not guaranteed anonymization. See [privacy limitations](docs/PRIVACY.md).
 
-Every Gemini request is streamed and stops as soon as its answer is complete (closed JSON, the last line of a fixed format, or a repetition loop). Each step also has a safety time limit: cloud 60 s for text and 120 s for forms and extraction (then the phone); Gemini Nano 120 s for an MCP card, 180 s for extraction and translation, 240 s for forms and free text; at most 300 s per feature. A reply cut by a limit keeps only complete JSON elements or lines, which still pass the feature's checks ([ArogyaStreamStop.kt](app/src/main/java/com/example/arfas/ArogyaStreamStop.kt)).
+Every Gemini request is streamed and stops as soon as its answer is complete (closed JSON, the last line of a fixed format, or a repetition loop). Each step also has a longest wait, used only if a reply never completes: cloud 120 s (then the phone); Gemini Nano 180 s for an MCP card and extraction, 300 s for forms, free text and translation; photo readings 60-180 s; at most 420 s per feature. A step returns the moment its reply is complete. A reply cut by a limit keeps only complete JSON elements or lines, which still pass the feature's checks ([ArogyaStreamStop.kt](app/src/main/java/com/example/arfas/ArogyaStreamStop.kt)).
 
 ## Implementation references
 

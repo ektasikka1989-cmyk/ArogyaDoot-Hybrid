@@ -31,14 +31,8 @@ object ArogyaLocalVision {
      * Longest wait for one on-phone photo reading. 11 Nov 2026: raised after review (a slow phone or a dense register
      * page needs time; the limit is only a safety net against a stuck generation, not a speed target).
      */
-    fun timeLimitMs(what: String): Long = if (ArogyaFlags.googleHybrid) when (what) {
-        // 29 Nov 2026 (project owner: card reading took 3 minutes; "fix it for every feature"): Gemini Nano photo readings in
-        // the hybrid build. The phone's OCR and rules run first and give most values; Nano only adds to them, so a reading
-        // that has not finished in time is dropped and the ASHA types what is missing instead of waiting minutes.
-        "count" -> 60_000L
-        "read_card" -> 120_000L
-        else -> 120_000L         // describe / transcribe / read_person / read_medicine (29 Nov phone test: 45 s cut readings)
-    } else when {
+    // 29 Nov 2026 (project owner): the same longest waits in both builds; each reading returns as soon as it is complete.
+    fun timeLimitMs(what: String): Long = when {
         what == "count" -> 60_000L
         what == "describe" -> 120_000L
         else -> 180_000L         // transcribe / read_person / read_card / read_medicine

@@ -1670,10 +1670,10 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         val EXTRACT_FEATURES = setOf("person_extract", "medicine_scan", "card_read", "card_extract")
         const val EXTRACT_LIMIT_MS = 180_000L
         /** 29 Nov 2026: time box for Gemini Nano's card reading in the hybrid build (see cardOnPhone). */
-        const val CARD_PHONE_MS = 120_000L
+        const val CARD_PHONE_MS = 180_000L
         const val CARD_RULES_LABEL = "Card rows matched by fixed rules (no AI)"
         /** 29 Nov 2026: one translation step (cloud or phone) may take at most this long. */
-        const val TRANSLATE_LIMIT_MS = 180_000L   // phone step only; a cloud step has HYBRID_CLOUD_DEADLINE_MS
+        const val TRANSLATE_LIMIT_MS = 300_000L   // phone step only; a cloud step has HYBRID_CLOUD_DEADLINE_MS
         private const val TAG = "ArogyaDemo"; const val CLOUD_DEADLINE_MS = 25_000L
         /** 9 Nov 2026: replies longer than [LONG_REPLY_TOKENS] (long Hindi forms, notes) get 60 s. */
         const val SOP_SECTION_TOKENS = SopOnDeviceRag.ANSWER_OUTPUT_TOKENS; /* same 4500 maximum as the answer (owner, 21 Nov) */ const val SOP_PREPARE_MS = 150_000L; const val SOP_ONLINE_TOKENS = 1_500; const val SOP_TRANSLATE_TOKENS = 2_048
@@ -1685,8 +1685,12 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         const val HYBRID_MIN_TOKENS = 4_000
         /** BuildHybridAI build: a cloud Gemini step is given up after 60 s (was 2 minutes; it normally answers in seconds) and
          *  the next step runs (29 Nov 2026). */
-        const val HYBRID_CLOUD_DEADLINE_MS = 60_000L
+        const val HYBRID_CLOUD_DEADLINE_MS = 120_000L
         /** 29 Nov 2026 time boxes for Gemini Nano steps (see hybridGenerate): free text, fixed lines / JSON, official forms.
+         *  29 Nov 23:32 (project owner: "increase the limits to what you set earlier for all the features, but once the action is
+         *  complete it should not wait for the timeout"): every limit is back at the pre-29-Nov wait (cloud 120 s; phone 180 s
+         *  for extraction and the card, 300 s for text, forms and translation; 420 s per feature). A limit is only the longest
+         *  wait: each call returns the moment its reply is complete (end of the stream, or the early stop above).
          *  Phone test 29 Nov 23:12 (project owner: "the number of fields filled by AI has drastically reduced", MCP card
          *  and voice form): 15 s (card) and 90 s (form) cut Gemini Nano's reply, so only the values it had finished were
          *  kept. The limits are now only a safety net near the pre-29-Nov waits (extraction 180 s, text 300 s; forms had
@@ -1695,18 +1699,18 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
          *  Regression review (same day): Gemini Nano on the test phone writes about 5-10 tokens/s (phone log 28 Nov), so a full
          *  family explanation or a 1,200-character Hindi translation can need 1-2 minutes offline; the limits leave room
          *  for that. They only stop a stuck or rambling generation, which the early stop already ends in most cases. */
-        const val PHONE_TEXT_STEP_MS = 240_000L
+        const val PHONE_TEXT_STEP_MS = 300_000L
         /** Cloud steps that return JSON or fixed lines (forms, extraction): a long JSON reply with thinking can need more than
          *  a minute, and a cut reply would silently fill fewer fields; 120 s as before 29 Nov. */
         const val CLOUD_EXTRACT_MS = 120_000L
         const val PHONE_JSON_STEP_MS = 180_000L
-        const val PHONE_FORM_STEP_MS = 240_000L
+        const val PHONE_FORM_STEP_MS = 300_000L
         /** All steps of one feature together (cloud, phone and their retries). */
-        const val FEATURE_TOTAL_MS = 300_000L
+        const val FEATURE_TOTAL_MS = 420_000L
         /** A step is not started with less time than this left. */
         const val MIN_STEP_MS = 5_000L
         /** Daily practice on the phone: no new question is started after this once one is ready. */
-        const val PRACTICE_PHONE_MS = 120_000L
+        const val PRACTICE_PHONE_MS = 300_000L
         /** Passages read for "More detail" (normal answers read 6); ~12,000 chars fits the 8K window with a 2,400-token answer. */
         const val DETAIL_PASSAGES = 8
         /** Added to the prompt for the one retry when the phone's first reply could not be used. */
