@@ -4,9 +4,9 @@
 
 An offline-first AI co-worker for India's Accredited Social Health Activists (ASHAs), combining Gemini Nano on supported Android devices with cloud Gemini through Firebase AI Logic. ArogyaDoot supports guideline-grounded assistance, record digitization, visit documentation and continuous learning.
 
-Built for **#BuildHybridAI 2026** | Android Â· Kotlin Â· Firebase AI Logic Â· Gemini Nano Â· MIT (original code)
+Built for **#BuildHybridAI 2026** | Android  |  Kotlin  |  Firebase AI Logic  |  Gemini Nano  |  MIT (original code)
 
-**[Download test APK](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/download/v1.0-hybrid/ArogyaDoot-Hybrid-v1.0.apk)** Â· [Release notes](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/tag/v1.0-hybrid) Â· [Judge quick start](docs/JUDGES_GUIDE.md) Â· [Test evidence](docs/TEST_RESULTS.md) Â· [Privacy](docs/PRIVACY.md)
+**[Download test APK](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/download/v1.0-hybrid/ArogyaDoot-Hybrid-v1.0.apk)**  |  [Release notes](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/tag/v1.0-hybrid)  |  [Judge quick start](docs/JUDGES_GUIDE.md)  |  [Test evidence](docs/TEST_RESULTS.md)  |  [Privacy](docs/PRIVACY.md)
 
 The APK is about 664 MB. Android 8+ arm64 installation compatibility does not imply Gemini Nano support. Nano requires a compatible AICore device and initial provisioning. Use synthetic records for evaluation.
 
