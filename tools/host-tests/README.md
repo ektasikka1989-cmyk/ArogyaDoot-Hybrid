@@ -5,7 +5,7 @@ danger rules, registers, sample village, backup crypto, MCP card apply, cloud ro
 They compile the listed `app/src/main/java/com/example/arfas/*.kt` files together with two stubs
 (`LogStub.kt` replaces `android.util.Log`, `ShareStub.kt` replaces Android-only `ArogyaShare`).
 
-Last result (1 Nov 2026): all 19 suites passed — FinishVisit 34, Registry 28, Apply 22,
+Historical result (1 Nov 2026; before the competition migration, not validation of the current APK): all 19 suites passed — FinishVisit 34, Registry 28, Apply 22,
 Forms 13, Sample 12, Flow 12, Guided 4, Speed 18, Batch2 49, Batch3 6, Batch4 15, Batch5 18,
 Batch6 3, Review 28, RegisterTables 26, StockRegister 22 (FormSpecs/Cloud/Save: all checks passed).
 
@@ -25,3 +25,7 @@ All suites: `ArogyaVisit ArogyaSources ArogyaCapture ArogyaDangerSigns ArogyaCli
 ArogyaModelClient ArogyaCloudApi ArogyaRegistry ArogyaGuided ArogyaAiExtras ArogyaFormSpecs` + stubs.
 
 Suggested next step: convert these to JUnit under `app/src/test/` so `gradlew test` runs them.
+
+## Hybrid competition tests
+
+See HybridPolicyTest.kt. Run the current scripts and record actual results in [test evidence](../../docs/TEST_RESULTS.md). Host tests do not establish on-device or cloud runtime success.
