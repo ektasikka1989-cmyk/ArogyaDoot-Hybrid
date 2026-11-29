@@ -107,6 +107,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     private fun stepLimitMs(feature: String, mode: ArogyaHybridPolicy.Mode, online: Boolean, format: ArogyaStreamStop.Format): Long {
         val cloudStep = mode == ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD || (mode == ArogyaHybridPolicy.Mode.PREFER_IN_CLOUD && online)
         return when {
+            cloudStep && format != ArogyaStreamStop.Format.TEXT -> CLOUD_EXTRACT_MS
             cloudStep -> HYBRID_CLOUD_DEADLINE_MS
             feature == "card_read" -> CARD_PHONE_MS
             feature == "sop_translate" -> TRANSLATE_LIMIT_MS
@@ -1324,7 +1325,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     /**
      * 29 Nov 2026 (project owner, phone test: an MCP card read took 3 minutes; wanted 10-15 s). Card reading in the hybrid build:
      * 1. the card's printed rows give every dated vaccine at once (the existing position rules on the phone's OCR, no model);
-     * 2. Gemini Nano (ONLY_ON_DEVICE, card photos never go online; AICore's fast variant when this phone has it) reads the
+     * 2. Gemini Nano (ONLY_ON_DEVICE, card photos never go online; the full Nano model) reads the
      *    names, birth date, weights and rows the rules missed. The reply is streamed, stops as soon as the JSON is complete,
      *    and after [CARD_PHONE_MS] the part already written is used (complete elements only, ArogyaAiExtras.salvageJson).
      * Every value must still be found in the card's own text (parseCard), so a cut reply never adds a guessed value. Before,
@@ -1340,7 +1341,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             withTimeoutOrNull(CARD_PHONE_MS) {
                 ArogyaFirebaseHybrid.generate(prompt, ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE, budget,
                     onPartial = { piece -> synchronized(sb) { sb.append(piece) } },
-                    stop = { s -> ArogyaExtractSplit.jsonComplete(s.toString()) }, fast = true)
+                    stop = { s -> ArogyaExtractSplit.jsonComplete(s.toString()) })
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "AROGYA_CARD_FAST failed ${e.message?.take(120)}"); null }
         val raw = r?.text ?: synchronized(sb) { sb.toString() }
@@ -1585,7 +1586,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
                 // BuildHybridAI 2026: cloud Gemini gets only the scrubbed note (same as Groq did).
                 val cloudPrompt = "You fill official health forms from notes. Reply with JSON only.\n\n" + ArogyaOfficialForms.prompt(spec, column, ArogyaOfficialForms.scrub(b, text))
                 val r = hybridGenerate(cloudPrompt, ArogyaHybridPolicy.Mode.ONLY_IN_CLOUD, maxOf(FORM_CLOUD_TOKENS, HYBRID_MIN_TOKENS), maxOf(FORM_CLOUD_TOKENS, HYBRID_MIN_TOKENS),
-                    ArogyaStreamStop.Format.JSON, "", HYBRID_CLOUD_DEADLINE_MS) ?: error("no reply within ${HYBRID_CLOUD_DEADLINE_MS / 1000} s")
+                    ArogyaStreamStop.Format.JSON, "", CLOUD_EXTRACT_MS) ?: error("no reply within ${CLOUD_EXTRACT_MS / 1000} s")
                 label = r.label; wasCloud = true
                 return ArogyaOfficialForms.parse(r.text, spec, column, text)
             }
@@ -1669,10 +1670,10 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         val EXTRACT_FEATURES = setOf("person_extract", "medicine_scan", "card_read", "card_extract")
         const val EXTRACT_LIMIT_MS = 180_000L
         /** 29 Nov 2026: time box for Gemini Nano's card reading in the hybrid build (see cardOnPhone). */
-        const val CARD_PHONE_MS = 15_000L
+        const val CARD_PHONE_MS = 120_000L
         const val CARD_RULES_LABEL = "Card rows matched by fixed rules (no AI)"
         /** 29 Nov 2026: one translation step (cloud or phone) may take at most this long. */
-        const val TRANSLATE_LIMIT_MS = 120_000L   // phone step only; a cloud step has HYBRID_CLOUD_DEADLINE_MS
+        const val TRANSLATE_LIMIT_MS = 180_000L   // phone step only; a cloud step has HYBRID_CLOUD_DEADLINE_MS
         private const val TAG = "ArogyaDemo"; const val CLOUD_DEADLINE_MS = 25_000L
         /** 9 Nov 2026: replies longer than [LONG_REPLY_TOKENS] (long Hindi forms, notes) get 60 s. */
         const val SOP_SECTION_TOKENS = SopOnDeviceRag.ANSWER_OUTPUT_TOKENS; /* same 4500 maximum as the answer (owner, 21 Nov) */ const val SOP_PREPARE_MS = 150_000L; const val SOP_ONLINE_TOKENS = 1_500; const val SOP_TRANSLATE_TOKENS = 2_048
@@ -1686,18 +1687,26 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
          *  the next step runs (29 Nov 2026). */
         const val HYBRID_CLOUD_DEADLINE_MS = 60_000L
         /** 29 Nov 2026 time boxes for Gemini Nano steps (see hybridGenerate): free text, fixed lines / JSON, official forms.
+         *  Phone test 29 Nov 23:12 (project owner: "the number of fields filled by AI has drastically reduced", MCP card
+         *  and voice form): 15 s (card) and 90 s (form) cut Gemini Nano's reply, so only the values it had finished were
+         *  kept. The limits are now only a safety net near the pre-29-Nov waits (extraction 180 s, text 300 s; forms had
+         *  none); speed comes from the early stop (a reply ends as soon as its JSON or last line is complete, or at a loop).
+         *  The card read uses the full Nano model again (the fast variant was not measured on cards).
          *  Regression review (same day): Gemini Nano on the test phone writes about 5-10 tokens/s (phone log 28 Nov), so a full
          *  family explanation or a 1,200-character Hindi translation can need 1-2 minutes offline; the limits leave room
          *  for that. They only stop a stuck or rambling generation, which the early stop already ends in most cases. */
-        const val PHONE_TEXT_STEP_MS = 150_000L
-        const val PHONE_JSON_STEP_MS = 60_000L
-        const val PHONE_FORM_STEP_MS = 90_000L
+        const val PHONE_TEXT_STEP_MS = 240_000L
+        /** Cloud steps that return JSON or fixed lines (forms, extraction): a long JSON reply with thinking can need more than
+         *  a minute, and a cut reply would silently fill fewer fields; 120 s as before 29 Nov. */
+        const val CLOUD_EXTRACT_MS = 120_000L
+        const val PHONE_JSON_STEP_MS = 180_000L
+        const val PHONE_FORM_STEP_MS = 240_000L
         /** All steps of one feature together (cloud, phone and their retries). */
-        const val FEATURE_TOTAL_MS = 180_000L
+        const val FEATURE_TOTAL_MS = 300_000L
         /** A step is not started with less time than this left. */
         const val MIN_STEP_MS = 5_000L
         /** Daily practice on the phone: no new question is started after this once one is ready. */
-        const val PRACTICE_PHONE_MS = 60_000L
+        const val PRACTICE_PHONE_MS = 120_000L
         /** Passages read for "More detail" (normal answers read 6); ~12,000 chars fits the 8K window with a 2,400-token answer. */
         const val DETAIL_PASSAGES = 8
         /** Added to the prompt for the one retry when the phone's first reply could not be used. */

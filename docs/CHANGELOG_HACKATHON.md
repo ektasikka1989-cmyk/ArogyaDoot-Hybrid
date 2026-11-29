@@ -11,7 +11,7 @@ The published [source snapshot](https://github.com/ektasikka1989-cmyk/ArogyaDoot
 Application code integrated on top of the documentation commits (see `git log`):
 - Ask SOP answers from the re-ranker's 6 best passages in one call (the separate passage-picking call was removed); answer prompt V2 for small models; a SICK NOW line so a question with no sick patient is not labelled "Refer today"; the worker's own words searched and re-ranked while the planner runs; search models loaded at start-up. The relative citation-check step was removed.
 - Every hybrid Gemini request streams, stops when its answer is complete and has per-step time limits.
-- MCP card reading: printed-row rules plus Gemini Nano limited to 15 s; card and ID photos stay on the phone.
+- MCP card reading: printed-row rules plus Gemini Nano (stream stops when its JSON is complete); card and ID photos stay on the phone.
 - Demo and Settings name Gemini Nano / cloud Gemini throughout; the Settings cloud test calls Firebase AI Logic.
 - Laptop evaluation tools and results (`tools/eval/hybrid_sop`) and new host tests.
 

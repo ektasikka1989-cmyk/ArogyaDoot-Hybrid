@@ -35,9 +35,9 @@ object ArogyaLocalVision {
         // 29 Nov 2026 (project owner: card reading took 3 minutes; "fix it for every feature"): Gemini Nano photo readings in
         // the hybrid build. The phone's OCR and rules run first and give most values; Nano only adds to them, so a reading
         // that has not finished in time is dropped and the ASHA types what is missing instead of waiting minutes.
-        "count" -> 30_000L
-        "read_card" -> 30_000L
-        else -> 45_000L          // describe / transcribe / read_person / read_medicine
+        "count" -> 60_000L
+        "read_card" -> 120_000L
+        else -> 120_000L         // describe / transcribe / read_person / read_medicine (29 Nov phone test: 45 s cut readings)
     } else when {
         what == "count" -> 60_000L
         what == "describe" -> 120_000L

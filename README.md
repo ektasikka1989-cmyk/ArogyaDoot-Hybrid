@@ -17,7 +17,7 @@ ASHAs manage paper records, visits and extensive official guidelines, often with
 ## Features in the tagged test build
 
 - Ask SOP: English, Hindi and Roman Hindi questions; local search of 68 official guideline documents (5,389 indexed passages in the bundled `ASHA_Health_Guide_v2.db`); one answer from the re-ranker's 6 best passages with document/page citations, a coloured action line (Refer today / Tell the ANM / Care at home / Information), clarification and insufficient-evidence handling.
-- MCP card digitization: local ML Kit OCR (Latin + Devanagari); dated vaccines matched to the card's printed rows by fixed rules, then Gemini Nano (on the phone only) adds names, birth date and weights within a 15-second limit; every value must appear in the card's text and is confirmed before register updates.
+- MCP card digitization: local ML Kit OCR (Latin + Devanagari); dated vaccines matched to the card's printed rows by fixed rules, then Gemini Nano (on the phone only) adds names, birth date and weights; every value must appear in the card's text and is confirmed before register updates.
 - Registers, ANC/HBNC/HBYC visit forms, ASHA diary, dashboard and due visits.
 - Today's Practice: micro-learning with feedback, explanations and guideline citations.
 - Drug-kit inventory and guided demonstration.
@@ -47,7 +47,7 @@ flowchart TD
 
 When full and masked prompts differ, the policy uses separate local-only and cloud-only requests rather than allowing an unmasked prompt to fall back automatically. Masking is not guaranteed anonymization. See [privacy limitations](docs/PRIVACY.md).
 
-Every Gemini request is streamed and stops as soon as its answer is complete (closed JSON, the last line of a fixed format, or a repetition loop). Each step has a time limit: cloud 60 s (then the phone); Gemini Nano 15 s for an MCP card, 60 s for other extraction, 90 s for forms, 120 s for a translation and 150 s for free text; at most 180 s per feature. A reply cut by a limit keeps only complete JSON elements or lines, which still pass the feature's checks ([ArogyaStreamStop.kt](app/src/main/java/com/example/arfas/ArogyaStreamStop.kt)).
+Every Gemini request is streamed and stops as soon as its answer is complete (closed JSON, the last line of a fixed format, or a repetition loop). Each step also has a safety time limit: cloud 60 s for text and 120 s for forms and extraction (then the phone); Gemini Nano 120 s for an MCP card, 180 s for extraction and translation, 240 s for forms and free text; at most 300 s per feature. A reply cut by a limit keeps only complete JSON elements or lines, which still pass the feature's checks ([ArogyaStreamStop.kt](app/src/main/java/com/example/arfas/ArogyaStreamStop.kt)).
 
 ## Implementation references
 
