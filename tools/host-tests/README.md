@@ -28,4 +28,8 @@ Suggested next step: convert these to JUnit under `app/src/test/` so `gradlew te
 
 ## Hybrid competition tests
 
-See HybridPolicyTest.kt. Run the current scripts and record actual results in [test evidence](../../docs/TEST_RESULTS.md). Host tests do not establish on-device or cloud runtime success.
+HybridPolicyTest (routing), SopHybridTest, SopProblemTest, AskSopV3Test, CardSalvageTest (card reply salvage and rules-only
+card rows), StreamStopTest (early stop and time-limit salvage) and SopPrefetchTest (search during planning gives the same
+results; SICK NOW label rule). Results of the 29 Nov 2026 run are in [test evidence](../../docs/TEST_RESULTS.md).
+`SopE2E.kt` is the laptop harness for the Ask SOP evaluation in `tools/eval/hybrid_sop/e2e`. Host tests do not establish
+on-device or cloud runtime success.
