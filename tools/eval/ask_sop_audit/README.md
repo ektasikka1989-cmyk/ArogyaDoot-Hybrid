@@ -10,12 +10,8 @@ database. Needs Python 3.10+, `numpy`, `onnxruntime`, `tokenizers`. Work files g
     python bg.py pools_s.json    # re-ranker scores, repeat until "0" pairs left
     set POOLS=pools_s.json & python score.py         # table: cov/all/strict/precision at 3 and 6
     python miss.py               # questions whose expected topics are missing, per variant
-`strict` = every expected topic is in a passage that is also about the question's subject (score_strict.py rule).
+`strict` = every expected topic is in a passage that is also about the question's subject (subject-aware coverage).
 
-## Citations in Gemma answers
-    python tools\eval\run_llm.py --model models\gemma-3n-E2B-it-int4.litertlm --prompts tools\eval\prompts_cite_ab.jsonl --out tools\eval\answers_cite_ab.jsonl
-    python cite_score.py ..\answers_cite_ab.jsonl ..\prompts_cite_ab_meta.json
-Variant `now` = the app's answer prompt today; `cite1` = rule 7 asks for one passage number per sentence and no
-sentence that no passage says. A statement is a *wrong number* when another passage supports it clearly better
-(re-ranker logit 3 higher) than the passage it cites. Relative rule only: Hindi statements score about 4 logits lower
-than the same English statement, but the best passage stays the same (11 of 12 checked).
+## Citation evaluation
+
+Earlier Gemma experiments are historical, not Gemini results. The earlier standalone Gemma runner is not included in this snapshot. Capture actual Gemini responses on the current APK using synthetic questions; assess cited statements against retrieved passages, record model, latency, correctness and failures. See [test evidence](../../../docs/TEST_RESULTS.md).

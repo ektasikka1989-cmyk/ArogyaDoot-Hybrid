@@ -111,3 +111,7 @@ eval_log*.txt
 
 # Model bundle for the GitHub Release (not in Git)
 /release/
+
+# Python generated cache
+__pycache__/
+*.pyc
