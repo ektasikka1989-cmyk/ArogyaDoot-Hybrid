@@ -136,7 +136,10 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * serialises the phone model. A feature that may use the cloud does not wait for it when its request goes to cloud Gemini
      * first (hybrid build, Cloud first, internet); otherwise it waits as before. Patient-photo features keep the lock always.
      */
-    private suspend fun <T> aiLock(block: suspend () -> T): T = if (cloudFirstOnline()) block() else mutex.withLock { block() }
+    private suspend fun <T> aiLock(block: suspend () -> T): T = withContext(Dispatchers.Default) { if (cloudFirstOnline()) block() else mutex.withLock { block() } }
+    /** 30 Nov 2026 (phone test: the "Working…" timer froze for 30-45 s): AI work (photo decoding, OCR, search, Gemini) runs
+     *  off the main thread in every feature, so the screen keeps moving. Same lock as before. */
+    private suspend inline fun <T> lockedOffMain(crossinline block: suspend () -> T): T = withContext(Dispatchers.Default) { mutex.withLock { block() } }
 
     /**
      * Every ArogyaDoot AI action goes through here. Cloud first: cloud model, then the phone if there is no signal,
@@ -319,7 +322,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         SopLive.work = null
         sopPartial = null
         return withTimeoutOrNull(SopOnDeviceRag.OUTER_DEADLINE_MS + SOP_PREPARE_MS) {
-            mutex.withLock {
+            lockedOffMain {
                 if (!ArogyaFlags.googleHybrid) runCatching { ensureLocalModel() }   // hybrid: no Gemma to load
                 SopProgress.stage = 0
                 val endAt = android.os.SystemClock.elapsedRealtime() + SopOnDeviceRag.OUTER_DEADLINE_MS
@@ -621,9 +624,9 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
 
     // ── Attachments for a guide question (ArogyaDoot's pending-attachment path, unchanged) ──
     /** Reads a photo or PDF on the phone and holds it for the next question. Returns its name, or null if unreadable. */
-    suspend fun attach(uri: android.net.Uri): String? = mutex.withLock {
-        val mgr = attachments ?: return@withLock null
-        val staged = mgr.stageUri(uri) ?: return@withLock null
+    suspend fun attach(uri: android.net.Uri): String? = lockedOffMain {
+        val mgr = attachments ?: return@lockedOffMain null
+        val staged = mgr.stageUri(uri) ?: return@lockedOffMain null
         // Guide questions run with the knowledge base on, and that path never hands pixels to the
         // on-phone vision model. So Gemma looks at the photo now and its factual description joins
         // the photo's OCR as on-phone evidence (offline; nothing is sent anywhere).
@@ -664,7 +667,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         }
         val result = if (request.task == ArogyaAiTask.EXPLAIN && ArogyaFlags.sopSourceNavigator && request.sourceNavigatorRequest && !request.onlineCheck) {
             sopNavigateAsResult(request) // Own deadline includes acquisition of the shared mutex.
-        } else mutex.withLock {
+        } else lockedOffMain {
             when (request.task) {
                 ArogyaAiTask.EXPLAIN -> askArogyaDoot(request)
                 else -> organiseNotes(request)
@@ -841,7 +844,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * model ceiling. The caller replaces the answer in place; sources come from the same
      * evidence, so the source line stays the same.
      */
-    suspend fun moreDetail(question: String, visit: ArogyaVisit, onProgress: ((ArogyaProgress) -> Unit)? = null): ArogyaAiResult = mutex.withLock {
+    suspend fun moreDetail(question: String, visit: ArogyaVisit, onProgress: ((ArogyaProgress) -> Unit)? = null): ArogyaAiResult = lockedOffMain {
         val t0 = System.currentTimeMillis()
         val asked = question.trim()
         check(asked.isNotEmpty()) { "Ask a question first." }
@@ -1176,7 +1179,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * afterwards, so names and phones never leave the device). Returns the message, the
      * engine label, and a note: "" when polished, else why the template is shown instead.
      */
-    suspend fun polishAnmMessage(template: String, visit: ArogyaVisit?, hindi: Boolean, extraTokens: List<String> = emptyList(), onProgress: ((ArogyaProgress) -> Unit)? = null): Triple<String, String, String> = mutex.withLock {
+    suspend fun polishAnmMessage(template: String, visit: ArogyaVisit?, hindi: Boolean, extraTokens: List<String> = emptyList(), onProgress: ((ArogyaProgress) -> Unit)? = null): Triple<String, String, String> = lockedOffMain {
         val t = System.currentTimeMillis()
         val v = visit ?: ArogyaVisit()
         val values = listOf(v.name, v.village, v.birthDate) + extraTokens
@@ -1233,7 +1236,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     suspend fun readCard(uri: android.net.Uri): ArogyaCardReading = readCardDetailed(uri).first
 
     /** Same, plus the engine label that read the fields (for the demo's honest "AI at work" panel). */
-    suspend fun readCardDetailed(uri: android.net.Uri): Pair<ArogyaCardReading, String> = mutex.withLock {
+    suspend fun readCardDetailed(uri: android.net.Uri): Pair<ArogyaCardReading, String> = lockedOffMain {
         val t = System.currentTimeMillis()
         val mgr = attachments ?: error("Card reading is not available.")
         mgr.clearPending()
@@ -1362,9 +1365,9 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * for cards; kept for the medicine path and API compatibility.
      */
     /** The last card photo read again by Gemma on the phone (card photos never go online). Null when unavailable. */
-    suspend fun readCardOnPhone(): Pair<ArogyaCardReading, String>? = mutex.withLock {
-        val (bmp, _) = lastCardPhoto ?: return@withLock null
-        val v = ArogyaLocalVision.readPhoto(runtime.localModelManager, bmp, ArogyaPhotoText.Kind.CARD)?.let { ArogyaPhotoText.cardText(it) }?.takeIf { it.length >= 15 } ?: return@withLock null
+    suspend fun readCardOnPhone(): Pair<ArogyaCardReading, String>? = lockedOffMain {
+        val (bmp, _) = lastCardPhoto ?: return@lockedOffMain null
+        val v = ArogyaLocalVision.readPhoto(runtime.localModelManager, bmp, ArogyaPhotoText.Kind.CARD)?.let { ArogyaPhotoText.cardText(it) }?.takeIf { it.length >= 15 } ?: return@lockedOffMain null
         val (o, by) = if (ArogyaFlags.googleHybrid) cardOnPhone(v, ArogyaBudget.langOf(v)) {}
             else route("card_read", ArogyaAiExtras.cardPrompt(v), 1600, cloud = false, cloudTokens = 2400, lang = ArogyaBudget.langOf(v)) { out ->
             ArogyaAiExtras.parseCard(out, v) }
@@ -1372,10 +1375,10 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         if (o.isNullOrEmpty()) null else ArogyaCardReading(v, o) to (ArogyaLocalVision.LABEL + " · " + by)
     }
 
-    suspend fun readCardOnline(): Pair<ArogyaCardReading, String>? = mutex.withLock {
-        val ctx = appContext ?: return@withLock null
-        val (bmp, ls) = lastCardPhoto ?: return@withLock null
-        val v = ArogyaPhotoVision.transcribe(ctx, bmp, ls, ArogyaPhotoText.Kind.CARD)?.let { ArogyaPhotoText.cardText(it) }?.takeIf { it.length >= 15 } ?: return@withLock null
+    suspend fun readCardOnline(): Pair<ArogyaCardReading, String>? = lockedOffMain {
+        val ctx = appContext ?: return@lockedOffMain null
+        val (bmp, ls) = lastCardPhoto ?: return@lockedOffMain null
+        val v = ArogyaPhotoVision.transcribe(ctx, bmp, ls, ArogyaPhotoText.Kind.CARD)?.let { ArogyaPhotoText.cardText(it) }?.takeIf { it.length >= 15 } ?: return@lockedOffMain null
         val (o, by) = route("card_read", ArogyaAiExtras.cardPrompt(v), 1600, cloud = false, cloudTokens = 2400, lang = ArogyaBudget.langOf(v)) { out ->
             ArogyaAiExtras.parseCard(out, v) }
         Log.i(TAG, "AROGYA_CARD_TEXT using=vision_on_request fields=${o?.size ?: 0}")
@@ -1393,7 +1396,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * are masked before the model sees the text; every kept value is grounded in it.
      * Returns the field map, the engine label and the time.
      */
-    suspend fun extractPersonFields(ocr: String): Triple<Map<String, String>, String, Long> = mutex.withLock {
+    suspend fun extractPersonFields(ocr: String): Triple<Map<String, String>, String, Long> = lockedOffMain {
         val t = System.currentTimeMillis()
         // The record's own Aadhaar is kept (stored encrypted, shown masked). This stays on the phone: never a cloud prompt.
         val clean = ocr
@@ -1435,7 +1438,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * Part B6: a register page with several people → one field map per block, each
      * grounded in its own block. Phone-only (identifiers); at most 10 blocks.
      */
-    suspend fun extractPersonList(ocr: String): Triple<List<Map<String, String>>, String, Long> = mutex.withLock {
+    suspend fun extractPersonList(ocr: String): Triple<List<Map<String, String>>, String, Long> = lockedOffMain {
         val t = System.currentTimeMillis()
         val clean = ocr
         check(clean.trim().length >= 4) { "No readable text was found. Take a closer photo in good light." }

@@ -1,5 +1,9 @@
 package com.example.arfas
 
+import kotlinx.coroutines.withContext
+
+import kotlinx.coroutines.Dispatchers
+
 import android.content.Context
 import android.util.Log
 import com.google.firebase.FirebaseApp
@@ -115,9 +119,16 @@ object ArogyaFirebaseHybrid {
      * Generates [prompt] (streamed; [onPartial] gets each piece). [stop] ends the stream early (loop guard).
      * Throws on failure so callers keep their existing "this engine could not answer" handling.
      */
+    /** 30 Nov 2026 (phone test: "Working… 0 s" frozen for 30-45 s): every Gemini call runs off the main thread, so the
+     *  screen, its timer and progress bar keep moving while Firebase / AICore prepare and answer. */
     suspend fun generate(prompt: String, mode: Mode, maxOutputTokens: Int, onPartial: ((String) -> Unit)? = null,
                          stop: (CharSequence) -> Boolean = { false }, cloudOutputTokens: Int = maxOutputTokens, fast: Boolean = false,
-                         onSource: ((String) -> Unit)? = null): Reply {
+                         onSource: ((String) -> Unit)? = null): Reply =
+        withContext(Dispatchers.IO) { generateNow(prompt, mode, maxOutputTokens, onPartial, stop, cloudOutputTokens, fast, onSource) }
+
+    private suspend fun generateNow(prompt: String, mode: Mode, maxOutputTokens: Int, onPartial: ((String) -> Unit)?,
+                         stop: (CharSequence) -> Boolean, cloudOutputTokens: Int, fast: Boolean,
+                         onSource: ((String) -> Unit)?): Reply {
         check(ready) { "Gemini not ready: $lastError" }
         val t = System.currentTimeMillis()
         var attempt = 0
@@ -158,7 +169,10 @@ object ArogyaFirebaseHybrid {
      * One photo + instruction (Gemini Nano on the phone accepts text and one Bitmap). Patient photos use ONLY_ON_DEVICE.
      * Throws on failure like [generate].
      */
-    suspend fun generateImage(prompt: String, bitmap: android.graphics.Bitmap, mode: Mode, maxOutputTokens: Int): Reply {
+    suspend fun generateImage(prompt: String, bitmap: android.graphics.Bitmap, mode: Mode, maxOutputTokens: Int): Reply =
+        withContext(Dispatchers.IO) { generateImageNow(prompt, bitmap, mode, maxOutputTokens) }
+
+    private suspend fun generateImageNow(prompt: String, bitmap: android.graphics.Bitmap, mode: Mode, maxOutputTokens: Int): Reply {
         check(ready) { "Gemini not ready: $lastError" }
         val t = System.currentTimeMillis()
         val r = model(mode, maxOutputTokens).generateContent(content { image(bitmap); text(prompt) })
@@ -193,7 +207,7 @@ object ArogyaFirebaseHybrid {
     /** The last [nanoStatus] result, for screens that cannot wait for a check. */
     @Volatile var lastNanoStatus: String = ""; private set
 
-    suspend fun nanoStatus(): String = nanoStatusNow().also { lastNanoStatus = it }
+    suspend fun nanoStatus(): String = withContext(Dispatchers.IO) { nanoStatusNow() }.also { lastNanoStatus = it }
 
     /** False only when the last check said Nano cannot run here (unknown, downloadable or downloading still try it). */
     fun nanoMayRun(): Boolean = !(lastNanoStatus == "UNAVAILABLE" || lastNanoStatus == "NOT_READY" || lastNanoStatus.startsWith("ERROR"))
@@ -231,7 +245,9 @@ object ArogyaFirebaseHybrid {
         return done
     }
 
-    suspend fun warmUp() {
+    suspend fun warmUp() = withContext(Dispatchers.IO) { warmUpNow() }
+
+    private suspend fun warmUpNow() {
         try { model(Mode.PREFER_ON_DEVICE, 256).onDeviceExtension?.warmUp() }
         catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "GEMINI_WARMUP failed ${e.message?.take(120)}") }
     }
