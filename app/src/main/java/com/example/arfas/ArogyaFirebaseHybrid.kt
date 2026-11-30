@@ -184,15 +184,19 @@ object ArogyaFirebaseHybrid {
 
     /** Gemini Nano 4 preview if the phone has it (or can download it), else the stable Nano. Returns the status used. */
     suspend fun pickNanoOption(): String {
+        // 30 Nov 2026 (phone test: card and voice form fell back to fixed rules): the remembered status is set only once
+        // the whole check has finished. Before, a check stopped half-way (Setup's 8 s limit) could leave the preview's
+        // "UNAVAILABLE" remembered while the stable Nano was fine, and every feature then skipped Nano.
         nanoPreview = true
-        val preview = nanoStatus()
+        val preview = withContext(Dispatchers.IO) { nanoStatusNow() }
         if (preview == "UNAVAILABLE" || preview.startsWith("ERROR")) {
             nanoPreview = false
-            val stable = nanoStatus()
+            val stable = withContext(Dispatchers.IO) { nanoStatusNow() }
             if (stable == "UNAVAILABLE" || stable.startsWith("ERROR")) nanoPreview = true   // neither: report the preview's status
             Log.i(TAG, "GEMINI_NANO_OPTION preview=$preview stable=$stable using=${if (nanoPreview) "PREVIEW" else "STABLE"}")
-            return if (nanoPreview) preview else stable
+            return (if (nanoPreview) preview else stable).also { lastNanoStatus = it }
         }
+        lastNanoStatus = preview
         Log.i(TAG, "GEMINI_NANO_OPTION preview=$preview using=PREVIEW")
         fastAvailable = preview == "AVAILABLE" && runCatching {
             Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(modelName = cloudModel(),
@@ -211,6 +215,13 @@ object ArogyaFirebaseHybrid {
 
     /** False only when the last check said Nano cannot run here (unknown, downloadable or downloading still try it). */
     fun nanoMayRun(): Boolean = !(lastNanoStatus == "UNAVAILABLE" || lastNanoStatus == "NOT_READY" || lastNanoStatus.startsWith("ERROR"))
+
+    /** 30 Nov 2026: a negative remembered status is checked again (complete check) before a feature gives up on Nano. */
+    suspend fun nanoUsable(): Boolean {
+        if (!ready) return false
+        if (!nanoMayRun()) runCatching { pickNanoOption() }.onFailure { if (it is CancellationException) throw it }
+        return nanoMayRun()
+    }
 
     private suspend fun nanoStatusNow(): String {
         if (!ready) return "NOT_READY"

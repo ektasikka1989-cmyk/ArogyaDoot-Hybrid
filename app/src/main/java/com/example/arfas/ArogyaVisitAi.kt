@@ -169,7 +169,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         // BuildHybridAI 2026: Firebase AI Logic hybrid inference replaces Gemma 3n and Groq (same prompts, same checks).
         if (ArogyaFlags.googleHybrid) {
             val online = appContext?.let { MetaOnline.hasInternet(it) } == true
-            val steps = ArogyaHybridPolicy.steps(cloud, c?.cloudFirst == true, online, prompt != cloudPrompt, ArogyaFirebaseHybrid.nanoMayRun())
+            val steps = ArogyaHybridPolicy.steps(cloud, c?.cloudFirst == true, online, prompt != cloudPrompt, ArogyaFirebaseHybrid.nanoUsable())
             Log.i(TAG, "AROGYA_ROUTE_DECISION engine=gemini feature=$feature online=$online steps=$steps")
             // 29 Nov 2026: every step has a time box and the whole feature at most FEATURE_TOTAL_MS (see hybridGenerate).
             val (format, endLabel) = outputShape(feature)
@@ -498,7 +498,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         }
         suspend fun sopGemini(prompt: String, tokens: Int): String? {
             val cloudCopy = if (sopOnline && sopCloudAllowed) sopCloudCopy(prompt) else prompt
-            for (step in ArogyaHybridPolicy.steps(sopCloudAllowed, sopCloudFirst, sopOnline, promptsDiffer = cloudCopy != prompt, nanoAvailable = ArogyaFirebaseHybrid.nanoMayRun())) {
+            for (step in ArogyaHybridPolicy.steps(sopCloudAllowed, sopCloudFirst, sopOnline, promptsDiffer = cloudCopy != prompt, nanoAvailable = ArogyaFirebaseHybrid.nanoUsable())) {
                 val sent = if (step.cloudPrompt) cloudCopy else prompt
                 // Gemini Nano takes at most 4000 tokens per request (prompt + answer). The phone gets what fits after the
                 // prompt; a prompt sized for the cloud that leaves no room is not sent to the phone at all.
@@ -1337,7 +1337,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      */
     private suspend fun cardOnPhone(text: String, lang: String, keepRaw: (String) -> Unit): Pair<List<ArogyaCardField>, String> {
         val rules = ArogyaAiExtras.parseCard("{}", text)
-        if (!ArogyaFirebaseHybrid.isReady() || !ArogyaFirebaseHybrid.nanoMayRun()) return rules to CARD_RULES_LABEL
+        if (!ArogyaFirebaseHybrid.isReady() || !ArogyaFirebaseHybrid.nanoUsable()) return rules to CARD_RULES_LABEL
         val prompt = ArogyaAiExtras.cardPrompt(text)
         val budget = ArogyaBudget.tokens(maxOf(1600, HYBRID_MIN_TOKENS), lang, promptTokensOf(prompt) + 64, ArogyaFirebaseHybrid.NANO_REQUEST_TOKENS, "card_read", "phone")
         val sb = StringBuilder(); val t = System.currentTimeMillis()
