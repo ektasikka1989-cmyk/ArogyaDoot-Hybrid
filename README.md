@@ -10,6 +10,21 @@ Built for **#BuildHybridAI 2026** | Android  |  Kotlin  |  Firebase AI Logic  | 
 
 The APK is a **debug-signed test build** (Android debug certificate, not Play-signed; Android may warn before installing it), built and tested in the development worktree before the public source transfer; the public tag records the transferred application source, not a fresh build; its size and SHA-256 are in the `.sha256` and `BUILD_INFO.txt` files attached to the release. Earlier releases stay available for traceability. Android 8+ arm64 installation compatibility does not imply Gemini Nano support. Nano requires a compatible AICore device and initial provisioning. Use synthetic records for evaluation.
 
+<!-- judge-media-v1 -->
+![ArogyaDoot product film title](docs/images/demo/hero.jpg)
+
+**[Explore the visual demonstration](docs/DEMO_SHOWCASE.md)** | **[Download the app](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/tag/v1.2-hybrid)**
+
+## A day in the field, supported by AI
+
+<table><tr><td width="50%"><img src="docs/images/demo/mcp-select.jpg" width="240" alt="MCP card selection"><br><b>1. Select a paper MCP card</b></td><td width="50%"><img src="docs/images/demo/mcp-review.jpg" width="240" alt="Review extracted values"><br><b>2. Review local extraction before saving</b></td></tr><tr><td><img src="docs/images/demo/voice-note.jpg" width="240" alt="Voice observations"><br><b>3. Dictate visit observations</b></td><td><img src="docs/images/demo/ask-sop.jpg" width="240" alt="Illustrative Ask SOP interface with updated model label"><br><b>4. Ask for guideline-grounded assistance</b></td></tr><tr><td><img src="docs/images/demo/source-pdf.jpg" width="240" alt="Official training module page"><br><b>5. Open the supporting official guideline</b></td><td><img src="docs/images/demo/practice-feedback.jpg" width="240" alt="Practice questions and feedback"><br><b>6. Reinforce knowledge through daily practice</b></td></tr></table>
+
+Frames from the 2:57 guided demonstration film, except the Ask SOP illustration whose model label was updated to show the current interface. Its answer is from the earlier demo, not a verified Gemini Nano output. These images illustrate workflows; see the test evidence for actual v1.2 runs.
+
+## Potential impact and scale
+
+ArogyaDoot brings paper-to-digital documentation, guideline discovery and learning into the same mobile workflow. For ASHAs, this can reduce repetitive data entry and make guidance easier to find. For families, structured records and due-visit tracking can support continuity of care. For health programmes, local-first processing and multilingual interactions offer a design that could be adapted to other community-health workflows without assuming permanent connectivity. These are intended benefits, not measured patient outcomes.
+
 ## A frontline healthcare co-worker — not just a chatbot
 
 ASHAs support communities of roughly 1,000–2,000 people, depending on the setting. ArogyaDoot brings their paper records, household visits, official guidelines and learning activities into one Android workflow. Its core design goal is to keep assistance available where connectivity cannot be taken for granted.

@@ -1,5 +1,7 @@
 # Judge quick start
 
+**[Visual demonstration and walkthrough](DEMO_SHOWCASE.md)**
+
 ## Recommended demonstration journey
 
 ![ASHA workflow](images/asha-workflow.svg)
