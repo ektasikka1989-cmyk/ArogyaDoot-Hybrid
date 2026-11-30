@@ -1034,7 +1034,7 @@ class MainActivity : ComponentActivity() {
         arGuidanceActive = false
         VisualEngine.stopPeriodicCleanup()
         ARController.clearState()
-        // Deliberately do NOT stop/release LiteRT, Whisper, Piper or the foreground
+        // Deliberately do NOT stop/release LiteRT, Whisper or the foreground
         // service here. Their worker-owned lifecycle is independent of Activity recreation.
         super.onDestroy()
     }

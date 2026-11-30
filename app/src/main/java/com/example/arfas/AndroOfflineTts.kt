@@ -62,11 +62,8 @@ class AndroOfflineTts(private val context: Context) {
         val locale = listOf(Locale("en", "IN"), Locale.US, Locale.UK, Locale.ENGLISH)
             .firstOrNull { engine.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE } ?: return false
         engine.language = locale
-        val voices = runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
-        voices.filter { it.locale.language == "en" && !it.isNetworkConnectionRequired && !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-            .sortedWith(compareBy({ it.locale.country != locale.country }, { -it.quality }))
-            .firstOrNull()?.let { engine.voice = it }
-        return true
+        // Only an installed offline voice (ArogyaVoices); never a network voice for patient details.
+        return ArogyaVoices.useOffline(context, engine, "en")
     }
 
     private fun finish(id: String?, success: Boolean) { if (id == null) return; ok[id] = success; done[id]?.countDown() }

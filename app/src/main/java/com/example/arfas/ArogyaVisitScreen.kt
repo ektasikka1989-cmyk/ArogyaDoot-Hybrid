@@ -268,9 +268,8 @@ fun ArogyaVisitScreen(
         // Cloud first + signal: the better online Android voice; otherwise (or as fallback) the offline voice.
         // hi-IN/en-IN outranks other regions; rate 0.9 for clarity. Meta has no TTS: this is the Android voice.
         val all=if(ttsReady) tts.voices.orEmpty().toList() else emptyList()
-        val online=ArogyaCloud.cloudFirst(context) && MetaOnline.hasInternet(context)
-        val at=runCatching { ArogyaLang.rankVoice(all.map { Triple(it.locale,it.quality,it.isNetworkConnectionRequired) },lang,online) }.getOrDefault(-1)
-        val pick=if(at in all.indices) all[at] else null
+        // 30 Nov 2026: installed offline voices only (ArogyaVoices); a network voice is never used for patient details.
+        val pick=if(ttsReady && all.isNotEmpty()) ArogyaVoices.pick(context,tts,lang) else null
         if(pick==null) voiceMissing=lang
         else { tts.voice=pick; tts.setSpeechRate(0.9f); lastSpoken=text; tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"arogya-step") }
     }

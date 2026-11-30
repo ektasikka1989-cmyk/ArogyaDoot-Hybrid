@@ -16,7 +16,7 @@ import kotlinx.coroutines.channels.Channel
  * single capture stream feeds every stage of the assistant, exactly like a
  * real-time voice agent.
  *
- * Capture never runs on the main thread. All sherpa engines accept the float
+ * Capture never runs on the main thread. Whisper accepts the float
  * chunks directly via `acceptWaveform(float[], 16000)`.
  */
 class AndroAudioRecorder(

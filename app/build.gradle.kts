@@ -97,7 +97,7 @@ android {
         }
 
         jniLibs {
-            // Required for native LiteRT-LM / Sherpa ONNX libraries.
+            // Required for native LiteRT-LM libraries.
             useLegacyPackaging = true
 
             pickFirsts += "**/libc++_shared.so" // AROGYADOOT: shipped by :whisper (NDK r27, 16 KB aligned)
@@ -170,7 +170,7 @@ dependencies {
 
 
     // -------------------------------------------------------------------------
-    // Sherpa-ONNX — Offline TTS
+    // (Offline TTS: phone Android TTS, see AndroOfflineTts)
     // -------------------------------------------------------------------------
 
     // 30 Nov 2026: sherpa-onnx (Piper English voice, compiled-in GPL espeak-ng) removed; English read-aloud uses the

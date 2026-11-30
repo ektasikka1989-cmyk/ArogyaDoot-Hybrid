@@ -31,7 +31,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Stability contract:
  * - this service owns microphone/STT, active turn Job, sentence assembly, TTS,
  *   playback, interruption and voice state;
- * - MainActivity never calls native LiteRT/Whisper/Piper teardown;
+ * - MainActivity never calls native LiteRT/Whisper teardown;
  * - all potentially blocking model/native work executes on worker dispatchers;
  * - one accepted turn is serialized through [turnMutex];
  * - cancellation cancels the owning coroutine Job and lets the engine unwind;

@@ -398,6 +398,7 @@ private fun ModelsPage(hindi: Boolean, installed: Boolean, onChanged: () -> Unit
         Text(tr("Gemini Nano on the phone, so it can answer, read photos and fill forms with no internet.",
             "फ़ोन पर Gemini Nano, ताकि यह बिना इंटरनेट जवाब दे, फ़ोटो पढ़े और फ़ॉर्म भरे।"), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
     }
+    VoiceSetupCard(hindi)
     if (installed) {
         DoneBadge(tr("Done — offline AI models are installed", "हो गया — ऑफ़लाइन AI मॉडल इंस्टॉल हैं"))
         VoiceCheckCard(hindi)

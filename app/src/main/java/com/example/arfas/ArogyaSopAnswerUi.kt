@@ -610,9 +610,9 @@ private fun SopAnswerCardBody(answer: String, hindi: Boolean, sources: Map<Int, 
                 val engine = tts.value
                 val lang = if (plain.any { it in '\u0900'..'\u097F' }) java.util.Locale("hi", "IN") else java.util.Locale("en", "IN")
                 if (speaking) { engine?.stop(); speaking = false }
-                else if (engine != null) { engine.language = lang; engine.speak(plain, TextToSpeech.QUEUE_FLUSH, null, "sop-answer"); speaking = true }
+                else if (engine != null) { speaking = ArogyaVoices.useOffline(ctx, engine, lang.language) && engine.speak(plain, TextToSpeech.QUEUE_FLUSH, ArogyaVoices.offlineParams(), "sop-answer") == TextToSpeech.SUCCESS }
                 else tts.value = TextToSpeech(ctx) { ok ->
-                    if (ok == TextToSpeech.SUCCESS) tts.value?.let { e -> e.language = lang; e.speak(plain, TextToSpeech.QUEUE_FLUSH, null, "sop-answer"); speaking = true }
+                    if (ok == TextToSpeech.SUCCESS) tts.value?.let { e -> speaking = ArogyaVoices.useOffline(ctx, e, lang.language) && e.speak(plain, TextToSpeech.QUEUE_FLUSH, ArogyaVoices.offlineParams(), "sop-answer") == TextToSpeech.SUCCESS }
                 }
             }
             val share: () -> Unit = {
@@ -725,8 +725,8 @@ private fun SopAnswerCardBody(answer: String, hindi: Boolean, sources: Map<Int, 
                         val lang = if (onlinePlain.any { it in '\u0900'..'\u097F' }) java.util.Locale("hi", "IN") else java.util.Locale("en", "IN")
                         val engine = tts.value
                         if (speaking) { engine?.stop(); speaking = false }
-                        else if (engine != null) { engine.language = lang; engine.speak(onlinePlain, TextToSpeech.QUEUE_FLUSH, null, "sop-online"); speaking = true }
-                        else tts.value = TextToSpeech(ctx) { ok -> if (ok == TextToSpeech.SUCCESS) tts.value?.let { e -> e.language = lang; e.speak(onlinePlain, TextToSpeech.QUEUE_FLUSH, null, "sop-online"); speaking = true } }
+                        else if (engine != null) { speaking = ArogyaVoices.useOffline(ctx, engine, lang.language) && engine.speak(onlinePlain, TextToSpeech.QUEUE_FLUSH, ArogyaVoices.offlineParams(), "sop-online") == TextToSpeech.SUCCESS }
+                        else tts.value = TextToSpeech(ctx) { ok -> if (ok == TextToSpeech.SUCCESS) tts.value?.let { e -> speaking = ArogyaVoices.useOffline(ctx, e, lang.language) && e.speak(onlinePlain, TextToSpeech.QUEUE_FLUSH, ArogyaVoices.offlineParams(), "sop-online") == TextToSpeech.SUCCESS } }
                     }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text(if (speaking) t("■ Stop", "■ रोकें") else t("🔊 Listen", "🔊 सुनें"), maxLines = 1) }
                     FilledTonalButton(onClick = {
                         val body = t("Online AI check (not verified):", "ऑनलाइन AI जाँच (पुष्टि नहीं):") + "\n" + onlinePlain

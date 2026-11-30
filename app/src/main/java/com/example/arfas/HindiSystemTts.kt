@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * once the Hindi voice data is on the phone, which it is on most Indian phones).
  */
 class HindiSystemTts(context: Context) {
+    private val appContext: Context = context.applicationContext
     private val ready = CompletableDeferred<Boolean>()
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
         val ok = status == TextToSpeech.SUCCESS && setHindi()
@@ -43,7 +44,8 @@ class HindiSystemTts(context: Context) {
             return false
         }
         tts.language = hi
-        return true
+        // 30 Nov 2026: only an installed offline Hindi voice (ArogyaVoices); never a network voice for patient details.
+        return ArogyaVoices.useOffline(appContext, tts, "hi")
     }
 
     private fun finish(id: String?, ok: Boolean) {
@@ -59,7 +61,7 @@ class HindiSystemTts(context: Context) {
         val done = CompletableDeferred<Boolean>()
         synchronized(pending) { pending[id] = done }
         tts.setSpeechRate(speed.coerceIn(0.5f, 2.0f))
-        val rc = tts.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), id)
+        val rc = tts.speak(text, TextToSpeech.QUEUE_ADD, ArogyaVoices.offlineParams(), id)
         if (rc != TextToSpeech.SUCCESS) {
             synchronized(pending) { pending.remove(id) }
             return false
