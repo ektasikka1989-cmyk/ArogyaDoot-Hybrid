@@ -893,7 +893,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             applyEvidenceSize()
             GenericKnowledgeContextProvider.visitAgeHint = ""
         }
-        return buildResult(turn, asked, System.currentTimeMillis() - t0, firstWordsMs, detail = true, onlineCheck = false,
+        buildResult(turn, asked, System.currentTimeMillis() - t0, firstWordsMs, detail = true, onlineCheck = false,
             visitAge = runCatching { visitContext(visit) }.getOrDefault(""))
     }
 
