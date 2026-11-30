@@ -5,6 +5,10 @@ danger rules, registers, sample village, backup crypto, MCP card apply, cloud ro
 They compile the listed `app/src/main/java/com/example/arfas/*.kt` files together with two stubs
 (`LogStub.kt` replaces `android.util.Log`, `ShareStub.kt` replaces Android-only `ArogyaShare`).
 
+Current result (30 Nov 2026, release source, laptop JVM): 93 of 93 suites pass (2,170 checks, 0 failures; AuTest skips one check when the phone answers file `eval_answers_20.jsonl`, which is not in the repository, is absent).
+`run.sh` and `run.ps1` run the same 93 suites over the same source list. GoldMatchTest and QuestionNormalizerTest read
+`app/src/main/assets/verified_answers.json` and `assets/guide/vocab_en.txt` (both tracked); run them from a full checkout.
+
 Historical result (1 Nov 2026; before the competition migration, not validation of the current APK): all 19 suites passed — FinishVisit 34, Registry 28, Apply 22,
 Forms 13, Sample 12, Flow 12, Guided 4, Speed 18, Batch2 49, Batch3 6, Batch4 15, Batch5 18,
 Batch6 3, Review 28, RegisterTables 26, StockRegister 22 (FormSpecs/Cloud/Save: all checks passed).

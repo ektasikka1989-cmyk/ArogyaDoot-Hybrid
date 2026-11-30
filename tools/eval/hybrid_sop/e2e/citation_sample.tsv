@@ -1,0 +1,51 @@
+n	id	statement	cited	label	reranker_cited	reranker_best_passage
+0	N01	1. Give ORS to the baby slowly. [4]	4	U	-1.89	2
+1	N02	3. Severe Chest in-drawing (chest going in while breathing) [2]	2	S	-4.70	1
+2	N03	1. Refer to a health facility [2].	2	U	-6.67	1
+3	N03	3. The passage states that a woman experiencing these signs may be in serious danger [2].	2	U	-5.91	1
+4	N03	4. The passage advises educating family members on how to recognize these complications [2].	2	U	-6.95	1
+5	N04	1. Refer the Lactating Mother to higher facility - FRU/DH for further investigation and management of anemia [2]	2	P	6.80	1
+6	N05	1. Babies should be initiated to breastfeed within one hour of birth [4].	4	S	8.25	4
+7	N05	3. The baby is most active after birth and hence breastfeeding should be initiated as soon as possible within one hour after birth [4].	4	S	8.90	4
+8	N07	3. If the baby is not taking feeds on the first day, the newborn is to be weighed on the day of the first visit [3].	3	P	-4.77	5
+9	N08	1. Keep the baby warm by placing them in a warm bag and making them lie close to their mother [1].	1	S	5.22	1
+10	N09	3. Additional visits are needed for newborn babies which are TEW, born before term and are sick, 3. [5].	5	S	9.27	5
+11	N11	1. Refer to the nearest hospital. [2]	2	S	-8.54	4
+12	N12	1. Refer the mother to a hospital because of fever and foul smelling discharge [2].	2	P	-3.33	1
+13	N12	2. Refer the mother to a hospital because the baby is not feeding well [2].	2	U	-7.05	1
+14	N13	1. Refer to a health facility [3].	3	S	-5.51	1
+15	N15	1. Refer to the nearest health facility. [3]	3	S	0.21	3
+16	N16	4. The flow should normally stabilise in year or two [5].	5	S	0.89	5
+17	N17	1. Refer to the district hospital because the patient has a cough lasting for at least 2 weeks, with at least one of the following: a) paroxysms (fits of coughing); b) inspiratory whooping; c) posttussive vomiting (vomiting immediately after coughing); d) apnoea; e) without other apparent causes [3].	3	U	-0.27	3
+18	N17	4. Do not advise antibiotics or cough syrups [2].	2	S	-0.44	2
+19	H02	2. गर्भावस्था के दौरान टिटनेस का टीका लगवाने के लिए, गर्भवती महिला को UIP शेड्यूल के अनुसार प्राथमिक खुराक और बूस्टर खुराक लेनी चाहिए। [2]	2	U	-2.32	3
+20	H03	1. खसरे का टीका 9 महीने के बाद लगता है, और 12 महीने की उम्र में पहली खुराक दी जाती है और 16-24 महीने की उम्र में दूसरी खुराक दी जाती है [2].	2	U	-3.62	1
+21	H04	1. प्रसव के बाद माँ को IFA की गोलियाँ 180 दिनों तक लेनी चाहिए। [1]	1	S	2.05	2
+22	H04	3. प्रसव के बाद माँ को IFA की गोलियाँ हर दूसरे दिन लेनी चाहिए। [1]	1	U	0.59	2
+23	H05	1. बच्चे को सामान्य, आसानी से पचने वाला भोजन (जैसे चावल, दाल, खिचड़ी, केला) देना जारी रखें [4].	4	U	-7.18	1
+24	H05	2. बच्चे को दस्त होने पर सामान्य तरल पदार्थ जैसे पानी, नींबू पानी, लस्सी आदि देना जारी रखें [4].	4	U	-3.88	1
+25	H05	3. बच्चे को दस्त होने पर भोजन और पानी देने से स्थिति और खराब हो सकती है, इसलिए भोजन देना जारी रखें ताकि बच्चा जल्दी ठीक हो सके और कमजोर न हो [4].	4	U	-3.77	1
+26	H06	6. ASHA should educate the community for early recognition of the signs and symptoms of Malaria in order to receive prompt treatment [5].	5	S	9.94	5
+27	H07	5. स्वस्थ समय और अंतराल की अवधारणा को समझें। एक महिला को पहले बच्चे के जन्म के बाद 20 वर्ष की आयु तक इंतजार करना चाहिए और फिर कम से कम 24 महीने बाद दूसरा बच्चा पैदा करना चाहिए। [3]	3	P	0.30	3
+28	H15	3. गर्भवती महिला को गर्भावस्था के प्रारंभ में ही करवट लेकर सोने की आदत डाल लेनी चाहिए। तीसरी तिमाही में घुटनों को हल्का सा मोड़कर करवट लेकर लेटना माँ के लिए सबसे आरामदायक होता है। रात में 8 घंटे की नींद लें और दिन के दौरान कम से कम 2 घंटे आराम करें। [2]	2	U	-1.08	6
+29	R03	3. BCG ka tika anterolateral mid-thigh aur buttocks mein lagana chahiye, sciatic nerve ko damage karne se bachne ke liye [2].	2	U	-7.10	1
+30	R04	1. Umbilical cord should be cut with a sterile instrument and kept clean and dry [3].	3	S	6.24	1
+31	R04	3. The umbilical cord should be kept clean and dry at all times [3].	3	S	1.32	1
+32	R04	4. The umbilical cord should be clamped, till it dries and falls off [6].	6	S	2.37	6
+33	R05	1. DS-TB Treatment is administered over a duration of 6–9 months [4].	4	S	7.79	1
+34	R07	2. Complementary feeding can be started at 6 months [5].	5	S	3.24	6
+35	R07	4. Children should be fed more frequently from a separate cup/katori/plate at recommended frequency [5].	5	S	8.13	5
+36	R08	1. The child has chest indrawing, which indicates pneumonia [5].	5	S	3.87	5
+37	R08	4. Give Cotrimoxazole for 5 days (in consultation with CHO/ANM) [2].	2	U	-3.40	1
+38	R09	1. Refer TODAY. [5]	5	P	-6.36	2
+39	R09	2. Refer to the appropriate health facility. [5]	5	P	-3.48	6
+40	R10	1. The baby's body is cold and not drinking milk. This indicates hypothermia [5].	5	S	-0.74	1
+41	R10	2. Refer to a health facility immediately [5].	5	U	-6.98	3
+42	R11	1. The child is exhibiting signs of severe dehydration: sunken eyes and drinking eagerly/thirsty [5].	5	S	5.61	2
+43	R12	4. Encourage the mother to seek professional help [5].	5	S	1.50	3
+44	R13	1. The patient has fever, rash, and red eyes. [1]	1	U	-5.81	2
+45	R13	4. Give first dose of antimalarial after making a smear. [1]	1	S	-7.08	2
+46	R15	1. Refer urgently to the nearest health facility [2].	2	S	-7.29	1
+47	N18	3. Refer the mother to a hospital, preferably on the same day [5].	5	S	2.84	5
+48	H16	1. किशोरियों को आयरन (IFA) की गोली हर हफ्ते देनी चाहिए। [2]	2	S	-2.16	3
+49	R16	6. Start vaccination as per advice of MO [2].	2	U	-4.98	6

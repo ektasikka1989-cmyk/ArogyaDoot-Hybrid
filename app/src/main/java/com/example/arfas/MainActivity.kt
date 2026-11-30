@@ -833,7 +833,7 @@ class MainActivity : ComponentActivity() {
         ArogyaFlags.sopPerProblem = i.getBooleanExtra("arogya_per_problem", false)
         ArogyaFlags.sopAnswerFromShortlist = i.getBooleanExtra("arogya_answer_all", true)
         ArogyaFlags.sopPromptV2 = i.getBooleanExtra("arogya_prompt_v2", true)
-        ArogyaFlags.sopSickCheck = i.getBooleanExtra("arogya_sick_check", true)
+        ArogyaFlags.sopSickCheck = i.getBooleanExtra("arogya_sick_check", false)
         ArogyaFlags.sopPrefetch = i.getBooleanExtra("arogya_prefetch", true)
         i.removeExtra("arogya_sop_eval")
         sopEvalJob = lifecycleScope.launch {

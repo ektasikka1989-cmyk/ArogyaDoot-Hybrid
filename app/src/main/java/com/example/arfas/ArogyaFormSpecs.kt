@@ -487,7 +487,18 @@ object ArogyaOfficialForms {
         val ew = words(evidence); if (ew.size < 2) return false
         val nw = words(note).toSet(); return ew.count { it in nw } * 10 >= ew.size * 9
     }
-    private fun num(t: String) = Regex("\\d+(?:\\.\\d+)?").find(ArogyaAiExtras.asciiDigits(t))?.value?.toDoubleOrNull()
+    /**
+     * 30 Nov 2026 (phone test, voice form): speech-to-text writes small counts as words ("Mother has taken four full meals",
+     * "Change three pads today"); the fixed patterns and the AI number check read digits, so both rows stayed empty. Counts
+     * one to twenty (English) and एक to दस (Hindi) read as digits here; used only for reading numbers, never shown.
+     */
+    private val COUNT_WORDS = listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty").withIndex().associate { it.value to it.index + 1 } +
+        mapOf("एक" to 1, "दो" to 2, "तीन" to 3, "चार" to 4, "पाँच" to 5, "पांच" to 5, "छह" to 6, "छः" to 6, "सात" to 7, "आठ" to 8, "नौ" to 9, "दस" to 10)
+    private val COUNT_RE = Regex("(?i)(?<![\\p{L}\\p{M}])(" + COUNT_WORDS.keys.sortedByDescending { it.length }.joinToString("|") + ")(?![\\p{L}\\p{M}])")
+    fun spelledCounts(t: String): String = COUNT_RE.replace(t) { m -> (COUNT_WORDS[m.value.lowercase()] ?: COUNT_WORDS[m.value])?.toString() ?: m.value }
+
+    private fun num(t: String) = Regex("\\d+(?:\\.\\d+)?").find(spelledCounts(ArogyaAiExtras.asciiDigits(t)))?.value?.toDoubleOrNull()
     private fun fmt(d: Double) = String.format(java.util.Locale.ROOT, "%.2f", d).trimEnd('0').trimEnd('.')
 
     /** Normalised value for a field, or null if implausible. */
@@ -531,7 +542,7 @@ object ArogyaOfficialForms {
             val ev = if (givenEvidence.isBlank() && f.type == QType.TEXT && value.length >= 4 &&
                 note.contains(value, ignoreCase = true)) value else givenEvidence
             if (value.isBlank() || !grounded(ev, note)) { missingEvidence++; continue }
-            if (f.type == QType.NUMBER && !ArogyaAiExtras.numbers(value).all { it in ArogyaAiExtras.numbers(ev) }) { invalidNumbers++; continue }
+            if (f.type == QType.NUMBER && !ArogyaAiExtras.numbers(spelledCounts(value)).all { it in ArogyaAiExtras.numbers(ev) + ArogyaAiExtras.numbers(spelledCounts(ev)) }) { invalidNumbers++; continue }
             val nv = normalise(f, value)
             if (nv == null) { invalidValues++; continue }
             out[f.id] = FilledValue(nv, ev, "ai")
@@ -574,16 +585,21 @@ object ArogyaOfficialForms {
     fun ruleValues(spec: FormSpec, column: Int, note: String): Map<String, FilledValue> {
         val allowed = fieldsFor(spec, column).associateBy { it.id }
         val out = LinkedHashMap<String, FilledValue>()
+        var sentence = ""
         fun put(id: String, raw: String, ev: String) {
             val f = allowed[id] ?: return
             if (id in out) return
             val v = normalise(f, raw) ?: return
-            out[id] = FilledValue(v, ev.trim(), "rule")
+            // A count said in words ("four full meals"): show her own sentence as the evidence, not the converted words.
+            val shown = if (ArogyaAiExtras.numbers(ev).any { it !in ArogyaAiExtras.numbers(sentence) }) sentence.trim() else ev.trim()
+            out[id] = FilledValue(v, shown, "rule")
         }
         // Sentences end at "." (not inside a number such as 38.4), "।" or a new line.
         for (s0 in note.split(Regex("(?<!\\d)\\.|\\.(?!\\d)|[।\\n]"))) {
-            val s = ArogyaAiExtras.asciiDigits(s0)
+            val digitsOnly = ArogyaAiExtras.asciiDigits(s0)
+            val s = spelledCounts(digitsOnly)
             if (s.isBlank()) continue
+            sentence = digitsOnly
             Regex("(?i)(?:weight|wt|वज़न|वजन)\\D{0,15}?(\\d+(?:\\.\\d+)?)\\s*(kg|किलो|grams?|gms?|g|ग्राम)?").find(s)?.let { m ->
                 val unit = m.groupValues[2].let { if (it.startsWith("ग्") ) "g" else it }
                 put("weight", m.groupValues[1] + " " + unit, m.value) }

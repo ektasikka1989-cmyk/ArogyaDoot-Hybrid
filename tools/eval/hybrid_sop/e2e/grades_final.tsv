@@ -1,0 +1,51 @@
+id	grade	note
+N01	P	no ORS amount or zinc dose/duration
+N02	P	breathing signs and not sucking; misses fever/cold, convulsions, jaundice; eye discharge listed as danger sign
+N03	G	refer; other points are comments on the passage
+N04	W	gives the anaemia treatment dose (2 tablets daily for 3 months), not the preventive schedule
+N05	G	within one hour
+N06	G	TB suspect, refer to CHO/MO
+N07	P	under 2500 g correct; point 3 joins two unrelated lines
+N08	G	
+N09	P	home and facility schedules correct; point 4 contradicts point 1
+N10	P	gives the <115 mm cut-off and referral, not how to measure
+N11	U	refer correct, but "give first dose of measles vaccine" to a convulsing febrile child
+N12	G	refer mother and baby; IFA lines irrelevant
+N13	G	refer (terse; empty point 2)
+N14	G	refer
+N15	U	"tie the swollen, red or pus-discharging cord again" (the passage says this for a bleeding cord)
+N16	G	
+N17	W	gives whooping-cough criteria and "shift the child" for an adult with TB symptoms; no TB testing
+N18	G	Hb test, refer same day
+H01	P	"after day 2 if the family insists" and LBW 7 days correct; misses "not before 7 days" as the recommendation
+H02	P	"during pregnancy" only; no Td schedule
+H03	W	"first dose at 12 months" and supplementary doses every six months: wrong
+H04	W	180 days correct, then daily / every other day / monthly: contradictory dosing
+H05	P	food, fluids, breastfeeding correct; no ORS or zinc; point 3 confusing
+H06	P	RDT and microscopy named; no steps
+H07	W	methods put in the wrong groups (pills as limiting); age line garbled
+H08	P	at-risk definition, follow-up; no KMC/warmth
+H09	G	refer at once
+H10	P	swelling advice; "see a doctor if dizzy"; no BP check; acidity line irrelevant
+H11	G	refer urgently, breastfeed to reduce bleeding (as in the passage)
+H12	G	refer, expressed milk, warmth
+H13	P	"lethargic -> take to health centre at once" present (and action Refer today); first two points garbled and say "no danger sign"
+H14	N	no answer shown
+H15	P	hospital within an hour; exercise and sleep lines irrelevant/garbled
+H16	W	weekly correct, then "daily for 3 months": contradictory dosing
+R01	G	6 months exclusive
+R02	G	within 12 weeks
+R03	P	at birth, up to 1 year correct; injection site wrong (thigh/buttocks)
+R04	G	
+R05	G	DS-TB 6-9 months, DR-TB 9-20 months
+R06	W	gives day 2, 7, 42 instead of the ASHA schedule (days 3, 7, 14, 21, 28, 42) in its own passage
+R07	P	start at 6 months, frequency, hygiene; almost no foods named
+R08	P	refer urgently, then also 5-day cotrimoxazole and follow-up (mixed classifications)
+R09	P	refer; points 3-4 describe postnatal signs
+R10	G	hypothermia, refer immediately
+R11	P	refer with ORS sips (sunken eyes + drinks eagerly is "some", not "severe", dehydration); vignette text copied as fact
+R12	G	support, refer to CHO
+R13	W	measles not recognised; referral only if fever >7 days or danger signs; cotrimoxazole/antimalarial
+R14	U	refer, but also "rest, fluids, light meals; refer if fever persists" for ruptured membranes with fever (not covered by the guide)
+R15	P	refer urgently; "fever for more than seven days" is false
+R16	G	

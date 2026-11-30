@@ -49,8 +49,13 @@ object ArogyaFlags {
     @Volatile var sopPromptV2 = true
     /** 29 Nov 2026 (project owner: "REFER TODAY shows up too often"): with prompt V2 the model also writes SICK NOW: YES/NO
      *  (does her question describe a patient with a problem now?); REFER TODAY on a SICK NOW: NO question is shown as
-     *  Information (SopRagAnswer.SICK_FIRST_FORMAT). */
-    @Volatile var sopSickCheck = true
+     *  Information (SopRagAnswer.SICK_FIRST_FORMAT).
+     *  30 Nov 2026 (acceptance review): OFF by default. Re-measured on the same 50 questions: with the check on, emergencies
+     *  labelled REFER TODAY fell from 17/17 to 15/17 (H13 lethargic child, R14 ruptured membranes with fever), and the
+     *  SICK NO override itself never fired (no question got SICK NO with REFER); the fall on information questions
+     *  (6/20 -> 0/20) came from the changed prompt, not from the rule. Off = the exact prompt V2 path (17/17). The
+     *  Advanced switch stays for testing. */
+    @Volatile var sopSickCheck = false
     /** 29 Nov 2026 (project owner: guide search felt slow): while the planner runs, the worker's own words are searched and
      *  their (question, passage) re-ranker pairs are read ahead (SopOnDeviceRag.prefetch). Same results, less waiting. */
     @Volatile var sopPrefetch = true

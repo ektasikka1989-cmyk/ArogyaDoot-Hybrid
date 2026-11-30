@@ -177,6 +177,9 @@ fun main() {
     val unrelated = listOf(ArogyaTableOcr.Line("SALE 50% OFF", 10, 10, 200, 40), ArogyaTableOcr.Line("Shop No. 12, Main Market", 10, 60, 300, 90), ArogyaTableOcr.Line("Open 10 am to 9 pm", 10, 110, 260, 140))
     check("unrelated-photo-empty", ArogyaTableOcr.readPerson(unrelated)["name"] == null, ArogyaTableOcr.readPerson(unrelated))
 
+    // 29 Nov 2026: the checks below describe the main app's Groq-era wording; the competition build (googleHybrid on by
+    // default) words these for Gemini, so they run with the flag off and the flag is restored afterwards.
+    val hybridWas = ArogyaFlags.googleHybrid; ArogyaFlags.googleHybrid = false
     // ── Cloud first but the phone answered: the reason is shown, and the tag names the phone model ──
     val why = ArogyaCloudOutcome.why("rejected:unsupported_numeric_claim", "Meta · Muse Spark")!!
     val prov = "$why · ArogyaDoot • offline (Llama-3.2-3B-Instruct-Q4_K_M)"
@@ -205,6 +208,8 @@ fun main() {
     check("setup-banner", P.bannerLine(offline, false) == "Setup 2 of 3 done · Groq key not added" && offline.firstOpen == ArogyaSetupPlan.Step.KEY && none.firstOpen == ArogyaSetupPlan.Step.MODELS && all.firstOpen == null)
     check("setup-summary", P.summary(offline, false).online.contains("answers come from the phone") && P.summary(all, false).headline.startsWith("All set") &&
         P.summary(none, false).offline.contains("registers") && P.summary(ArogyaSetupPlan.Status(false, true, true), false).headline.contains("internet") && P.summary(all, false).tip.isEmpty())
+    ArogyaFlags.googleHybrid = hybridWas
+    check("hybrid-unavailable-wording", ArogyaCloudOutcome.why("unavailable", "Gemini via Firebase", "NO_KEY") == "Gemini via Firebase • online — not used: cloud Gemini (Firebase) is not ready")
 
     println("TableOcrTest: $n passed, $fails failed")
     if (fails > 0) kotlin.system.exitProcess(1)

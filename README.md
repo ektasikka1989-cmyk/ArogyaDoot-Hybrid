@@ -6,9 +6,9 @@ An offline-first AI co-worker for India's Accredited Social Health Activists (AS
 
 Built for **#BuildHybridAI 2026** | Android  |  Kotlin  |  Firebase AI Logic  |  Gemini Nano  |  MIT (original code)
 
-**[Download the latest test APK](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/latest)**  |  [All releases](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases)  |  [Judge quick start](docs/JUDGES_GUIDE.md)  |  [Test evidence](docs/TEST_RESULTS.md)  |  [Privacy](docs/PRIVACY.md)
+**[Download the v1.1-hybrid test APK](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/download/v1.1-hybrid/ArogyaDoot-Hybrid-v1.1-debug.apk)** ([release page and SHA-256](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/tag/v1.1-hybrid))  |  [All releases](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases)  |  [Judge quick start](docs/JUDGES_GUIDE.md)  |  [Test evidence](docs/TEST_RESULTS.md)  |  [Privacy](docs/PRIVACY.md)
 
-The APK is about 664 MB. Android 8+ arm64 installation compatibility does not imply Gemini Nano support. Nano requires a compatible AICore device and initial provisioning. Use synthetic records for evaluation.
+The APK is a **debug-signed test build** (Android debug certificate, not Play-signed; Android may warn before installing it), built from the commit tagged `v1.1-hybrid`; its size and SHA-256 are in the `.sha256` and `BUILD_INFO.txt` files attached to the release. Earlier releases stay available for traceability. Android 8+ arm64 installation compatibility does not imply Gemini Nano support. Nano requires a compatible AICore device and initial provisioning. Use synthetic records for evaluation.
 
 ## The problem and why hybrid AI matters
 
@@ -21,7 +21,7 @@ ASHAs manage paper records, visits and extensive official guidelines, often with
 - Registers, ANC/HBNC/HBYC visit forms, ASHA diary, dashboard and due visits.
 - Today's Practice: micro-learning with feedback, explanations and guideline citations.
 - Drug-kit inventory and guided demonstration.
-- Offline speech recognition: whisper.cpp with the multilingual Whisper base model (ggml, f16). Read-aloud: English with a Sherpa-ONNX Piper VITS en-US voice bundled in the APK; Hindi with the phone's Android text-to-speech engine (needs a Hindi voice installed on the phone).
+- Offline speech recognition: whisper.cpp with the multilingual Whisper base model (ggml, f16). Read-aloud: English with the Piper `en_US-lessac-medium` voice (Sherpa-ONNX conversion) bundled in the APK (its training-data licence and the GPL espeak-ng code it needs are unresolved, see [notices](THIRD_PARTY_NOTICES.md)); Hindi with the phone's Android text-to-speech engine (needs a Hindi voice installed on the phone).
 
 ## Hybrid architecture
 
@@ -33,7 +33,7 @@ flowchart TD
   P -->|Eligible general or masked input| H[Firebase AI Logic hybrid preference]
   H --> N
   H --> C[Cloud Gemini]
-  N --> A[Cited response and consistency checks]
+  N --> A[Cited response; an answer citing none of its passages is withheld]
   C --> A
   A --> S[Source passages and optional offline voice]
 ```
@@ -63,20 +63,20 @@ Files in the current source:
 | [ArogyaPhotoVision.kt](app/src/main/java/com/example/arfas/ArogyaPhotoVision.kt) | Eligible medicine-label cloud processing |
 | [ArogyaOnlinePolicy.kt](app/src/main/java/com/example/arfas/ArogyaOnlinePolicy.kt) | Identifier masking |
 | [SopOnDeviceRag.kt](app/src/main/java/com/example/arfas/SopOnDeviceRag.kt) | Ask SOP pipeline: planner, E5 + BM25 lanes, re-ranker shortlist, answer, decision |
-| [SopRagAnswer.kt](app/src/main/java/com/example/arfas/SopRagAnswer.kt) | Answer prompts (V2 for small models, SICK NOW line) and action-label parsing |
+| [SopRagAnswer.kt](app/src/main/java/com/example/arfas/SopRagAnswer.kt) | Answer prompts (V2 for small models; optional SICK NOW line, off by default) and action-label parsing |
 | [SopRagDecision.kt](app/src/main/java/com/example/arfas/SopRagDecision.kt) | Answer decision: an answer that cites none of its passages is not shown |
 | [ArogyaStreamStop.kt](app/src/main/java/com/example/arfas/ArogyaStreamStop.kt) | When a streamed reply is complete; what a reply cut by a time limit keeps |
 | [GroqChatProvider.kt](app/src/main/java/com/example/arfas/GroqChatProvider.kt) | Retained legacy provider with competition-mode Firebase adapter |
 
-Configuration (app/build.gradle.kts): Firebase AI Logic `firebase-ai` 18.2.0, `firebase-ai-ondevice` 16.0.0-beta08, App Check debug provider 20.1.0; Gemini Nano 4 Full Preview when the phone has it, otherwise the stable Nano; the Preview Fast option is used only for MCP card text reading, when the phone reports it available; configurable cloud model `gemini-3.5-flash`. Search and re-ranking: ONNX Runtime 1.27.0 with int8 (dynamically quantized) multilingual-e5-small and mmarco-mMiniLMv2-L12-H384-v1. The competition flag (`ArogyaFlags.googleHybrid`) defaults to enabled. Legacy Gemma/Groq/Meta code and native libraries (LiteRT-LM, llama.cpp/ggml, ARCore/Filament) remain in the source and the APK but are not called for AI answers while the flag is on (this build hides the Gemma model installer); exhaustive runtime egress verification is pending.
+Configuration (app/build.gradle.kts): Firebase AI Logic `firebase-ai` 18.2.0, `firebase-ai-ondevice` 16.0.0-beta08, App Check debug provider 20.1.0; Gemini Nano 4 Full Preview when the phone has it, otherwise the stable Nano (the app checks whether Preview Fast is available and logs it, but no request uses it); configurable cloud model `gemini-3.5-flash`. Search and re-ranking: ONNX Runtime 1.27.0 with int8 (dynamically quantized) multilingual-e5-small and mmarco-mMiniLMv2-L12-H384-v1. The competition flag (`ArogyaFlags.googleHybrid`) defaults to enabled. Legacy Gemma/Groq/Meta code and native libraries (LiteRT-LM, llama.cpp/ggml, ARCore/Filament) remain in the source and the APK but are not called for AI answers while the flag is on (this build hides the Gemma model installer); exhaustive runtime egress verification is pending.
 
 ## Knowledge base and evidence
 
-The app bundles indexed guideline passages and performs local semantic and lexical retrieval with cross-encoder reranking. While the planner call runs, the worker's own words are already searched and re-ranked (same results, less waiting). Original source PDFs may require initial download; cached PDFs can be opened offline. The citation check is structural: an answer must cite at least one of the passages it was given, or it is not shown; the app does not verify that each cited passage supports each statement. This is not clinical validation.
+The app bundles indexed guideline passages and performs local semantic and lexical retrieval with cross-encoder reranking. While the planner call runs, the worker's own words are already searched and re-ranked (same results, less waiting). Original source PDFs may require initial download; cached PDFs can be opened offline. The citation check is structural: an answer must cite at least one of the passages it was given, or it is not shown; the app does not verify that each cited passage supports each statement. Measured on 50 randomly drawn cited statements (laptop, Gemma standing in for Nano): 26 supported by the cited passage, 6 partly, 18 not ([evaluation](tools/eval/hybrid_sop/e2e/README.md#citations)). This is not clinical validation.
 
 Measured, laptop only (details in [test evidence](docs/TEST_RESULTS.md)):
 - Retrieval: expected topics in the 6-passage shortlist for 131 of 133 questions after E5 + BM25 fusion (129 before). This is retrieval coverage, not answer accuracy ([method](tools/eval/ask_sop_audit/README.md)).
-- Answers: 50 new questions (English, Hindi, Hinglish; one and several problems) through the app's own Ask SOP code with **Gemma 3n E2B standing in for Gemini Nano** (Nano runs only on a phone): 46 of 50 correct or partly right with prompt V2; with the SICK NOW check, information questions labelled "Refer today" fell from 6 of 20 to 0 of 20, emergencies labelled "Refer today" 15 of 17 (was 17 of 17) ([evaluation](tools/eval/hybrid_sop/e2e/README.md)).
+- Answers: 50 new questions (English, Hindi, Hinglish; one and several problems) through the app's own Ask SOP code with **Gemma 3n E2B standing in for Gemini Nano** (Nano runs only on a phone), released configuration, graded by hand against the passages each answer was given: 19 fully correct, 19 partly correct, 8 incorrect, 3 potentially unsafe, 1 no answer. Action line: "Refer today" on 17 of 17 emergencies and on 6 of 20 information questions ([evaluation](tools/eval/hybrid_sop/e2e/README.md)).
 - Gemini Nano and cloud Gemini results on a phone are pending and will be added to [test evidence](docs/TEST_RESULTS.md) only when measured.
 
 ## Install and evaluate

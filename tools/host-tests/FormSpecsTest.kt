@@ -87,7 +87,8 @@ fun main() {
     check("demo history not future", sample.forms.all { !LocalDate.parse(it.date).isAfter(today) })
     // Review: all 6 pregnant women with ANC history are seeded now (was take(5)), so 21 people have forms.
     // Linked save: HBNC visits also write the MCP card p.7 column ("_src" = annex9); those are counted apart.
-    val own = sample.forms.filter { it.values["_src"] != "annex9" }
+    // 29 Nov 2026: HBYC visits also write the MCP card's HBYC column ("_src" = hbyc), like HBNC -> p.7; linked rows are counted apart.
+    val own = sample.forms.filter { it.values["_src"] == null }
     check("demo 22 patients filled", own.map { it.beneficiaryId }.toSet().size == 22)
     check("demo all 7 form types", own.map { it.formId }.toSet() == setOf("annex9", "hbyc", "mcp_anc", "sick", "fp", "mcp_pnc", "mcp_baby"))
     check("demo HBNC visits linked to MCP p.7", sample.forms.any { it.values["_src"] == "annex9" && it.formId == "mcp_baby" })
