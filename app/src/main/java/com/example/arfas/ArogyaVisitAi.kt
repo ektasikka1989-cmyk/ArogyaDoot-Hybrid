@@ -565,6 +565,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             // 29 Nov 2026: one answer from all 6 shortlisted passages, no picking call (measured best of three ways on
             // 50 laptop questions; tools/eval/hybrid_sop/e2e). Advanced (testing) can switch it off.
             answerAll = { hybrid && ArogyaFlags.sopAnswerFromShortlist },
+            citeSupport = { ArogyaFlags.sopCiteSupport },
             prefetch = { hybrid && ArogyaFlags.sopPrefetch }
         )
         // 29 Nov 2026: answer prompt V2 in the hybrid build (ArogyaFlags.sopPromptV2); the main app keeps the original prompt.

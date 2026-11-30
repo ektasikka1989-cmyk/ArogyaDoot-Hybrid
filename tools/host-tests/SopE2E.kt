@@ -52,6 +52,7 @@ fun main(args: Array<String>) {
                 deadlineMs = 3_600_000L,   // laptop CPU is not the phone: no time limit here; model time is reported per call
                 rerank = { pairs -> val r = post("/rerank", JSONObject().put("pairs", JSONArray(pairs.map { JSONArray(listOf(it.first, it.second)) })))
                     val a = r.getJSONArray("scores"); FloatArray(a.length()) { a.getDouble(it).toFloat() } },
+                citeSupport = { System.getenv("CITE_SUPPORT") != "0" },
                 perProblem = { perProblem }, parallel = { false }, answerAll = { mode == "all6" || mode == "all6q" || mode == "all6v2" || mode == "all6v3" }, alwaysOwnWords = { mode == "all6q" }, answeredBy = { "Gemma 3n E2B (laptop stand-in)" },
                 onWork = { w -> work = w })
             SopRagAnswer.useV2 = mode == "all6v2" || mode == "all6v3"

@@ -1,153 +1,121 @@
 package com.example.arfas
 
 import android.content.Context
+import android.os.Bundle
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
-import com.k2fsa.sherpa.onnx.OfflineTts
-import com.k2fsa.sherpa.onnx.OfflineTtsConfig
-import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
-import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
- * FixSight package adapter of AndroLLM's SherpaOnnxOfflineTtsEngine.
- * Includes the upstream text-normalization pipeline and optional lexicon/OOV
- * spelling. The espeak data directory is copied to a real filesystem path before
- * native initialization because sherpa-onnx cannot consume it directly from APK assets.
+ * English read-aloud with the phone's own Android text-to-speech engine, as Hindi already uses (HindiSystemTts).
+ * 30 Nov 2026 (acceptance review, licensing): replaces the bundled Piper en_US-lessac-medium voice (research-only training
+ * data) and sherpa-onnx with its compiled-in GPL espeak-ng. Same API as before (ensureInitialized / synthesize / sampleRate /
+ * release), so every caller (voice loop, answers read aloud, demo voice note, self-test) works unchanged. An installed
+ * OFFLINE English voice is chosen when the phone has one (no network synthesis requested); speech is rendered to a WAV
+ * file and returned as samples. Call from a worker thread: initialisation waits for the engine.
  */
 class AndroOfflineTts(private val context: Context) {
-    private var tts: OfflineTts? = null
+    private var tts: TextToSpeech? = null
     private val textNormalization = TextNormalizationEngine()
-    private var lexicon: Set<String>? = null
-    private val providerPriority = listOf("nnapi", "xnnpack", "cpu")
+    private val done = ConcurrentHashMap<String, CountDownLatch>()
+    private val ok = ConcurrentHashMap<String, Boolean>()
+    @Volatile private var rate = 22050
 
     val initialized: Boolean get() = tts != null
-    val sampleRate: Int get() = tts?.sampleRate() ?: 22050
+    val sampleRate: Int get() = rate
 
     @Synchronized
     fun ensureInitialized(): Boolean {
         if (tts != null) return true
-        if (!hasAsset(AndroVoiceModels.TTS_MODEL) || !hasAsset(AndroVoiceModels.TTS_TOKENS)) {
-            Log.w(TAG, "TTS assets missing")
+        if (Looper.myLooper() == Looper.getMainLooper()) { Log.w(TAG, "ensureInitialized on the main thread: not waiting"); return false }
+        val latch = CountDownLatch(1); var status = TextToSpeech.ERROR
+        val engine = TextToSpeech(context.applicationContext) { s -> status = s; latch.countDown() }
+        if (!latch.await(INIT_TIMEOUT_S, TimeUnit.SECONDS) || status != TextToSpeech.SUCCESS || !chooseEnglish(engine)) {
+            Log.w(TAG, "ENGLISH_TTS_INIT ok=false status=$status")
+            runCatching { engine.shutdown() }
             return false
         }
-        val dataDir = copyDataDirToFilesystem() ?: return false
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { finish(utteranceId, true) }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { finish(utteranceId, false) }
+            override fun onError(utteranceId: String?, errorCode: Int) { finish(utteranceId, false) }
+        })
         textNormalization.onSettingsChanged(FixSightVoiceSettings.load(context))
-        for (provider in providerPriority) {
-            if (createTts(provider, dataDir)) {
-                lexicon = loadLexiconIfPresent()
-                Log.i(TAG, "initialized provider=$provider lexicon=${lexicon?.size ?: 0}")
-                return true
-            }
-        }
-        return false
+        tts = engine
+        Log.i(TAG, "ENGLISH_TTS_INIT ok=true voice=${engine.voice?.name} offline=${engine.voice?.isNetworkConnectionRequired == false}")
+        return true
     }
 
-    private fun createTts(provider: String, dataDir: String): Boolean = runCatching {
-        val vits = OfflineTtsVitsModelConfig(
-            model = AndroVoiceModels.TTS_MODEL,
-            lexicon = if (hasAsset(AndroVoiceModels.TTS_LEXICON)) AndroVoiceModels.TTS_LEXICON else "",
-            tokens = AndroVoiceModels.TTS_TOKENS,
-            dataDir = dataDir,
-            noiseScale = 0.667f,
-            noiseScaleW = 0.8f,
-            lengthScale = 1.0f
-        )
-        val ttsModel = OfflineTtsModelConfig(
-            vits = vits,
-            numThreads = if (provider == "nnapi") 2 else 4,
-            debug = false,
-            provider = provider
-        )
-        val config = OfflineTtsConfig(model = ttsModel).apply { silenceScale = 0.8f }
-        val candidate = OfflineTts(assetManager = context.assets, config = config)
-        val probe = candidate.generate("test", 0, 1.0f)
-        val probePeak = peakAbs(probe.samples)
-        if (probePeak < 0.01f) {
-            Log.w(TAG, "provider $provider produced silent probe — rejecting")
-            runCatching { candidate.release() }
-            return@runCatching false
-        }
-        tts = candidate
-        true
-    }.onFailure { Log.e(TAG, "TTS init failed provider=$provider", it) }.getOrDefault(false)
+    /** English (India, then any English); an installed voice that needs no network is preferred. */
+    private fun chooseEnglish(engine: TextToSpeech): Boolean {
+        val locale = listOf(Locale("en", "IN"), Locale.US, Locale.UK, Locale.ENGLISH)
+            .firstOrNull { engine.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE } ?: return false
+        engine.language = locale
+        val voices = runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
+        voices.filter { it.locale.language == "en" && !it.isNetworkConnectionRequired && !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+            .sortedWith(compareBy({ it.locale.country != locale.country }, { -it.quality }))
+            .firstOrNull()?.let { engine.voice = it }
+        return true
+    }
+
+    private fun finish(id: String?, success: Boolean) { if (id == null) return; ok[id] = success; done[id]?.countDown() }
 
     @Synchronized
     fun synthesize(text: String, speed: Float): FloatArray? {
-        if (text.isBlank()) return null
-        if (!ensureInitialized()) return null
-        val t = tts ?: return null
-        return runCatching {
-            textNormalization.onSettingsChanged(FixSightVoiceSettings.load(context))
-            val normalized = textNormalization.normalize(text).text.trim()
-            if (normalized.isBlank()) return null
-            val covered = lexicon?.let { EnglishTtsNormalizer.spellOutOfLexicon(normalized, it) } ?: normalized
-            Log.d(TAG, "speaking '${covered.take(80)}'")
-            val audio = t.generate(covered, 0, speed.coerceIn(0.5f, 2.0f))
-            audio.samples
-        }.onFailure { Log.e(TAG, "TTS synth failed", it) }.getOrNull()
+        if (text.isBlank() || !ensureInitialized()) return null
+        val engine = tts ?: return null
+        val normalized = runCatching { textNormalization.normalize(text).text.trim() }.getOrDefault(text.trim())
+        if (normalized.isBlank()) return null
+        val id = UUID.randomUUID().toString()
+        val out = File(context.cacheDir, "tts_$id.wav")
+        val latch = CountDownLatch(1); done[id] = latch
+        return try {
+            engine.setSpeechRate(speed.coerceIn(0.5f, 2.0f))
+            val params = Bundle().apply { putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "false") }
+            if (engine.synthesizeToFile(normalized, params, out, id) != TextToSpeech.SUCCESS) return null
+            if (!latch.await(10L + normalized.length / 8L, TimeUnit.SECONDS) || ok[id] != true) { Log.w(TAG, "ENGLISH_TTS_SYNTH_FAILED"); return null }
+            readWav(out)
+        } catch (e: Exception) { Log.e(TAG, "ENGLISH_TTS_SYNTH_FAILED", e); null }
+        finally { done.remove(id); ok.remove(id); out.delete() }
+    }
+
+    /** 16-bit PCM WAV (what Android engines write) to float samples; sets [sampleRate]. */
+    private fun readWav(f: File): FloatArray? {
+        val b = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        if (b.capacity() < 44) return null
+        var pos = 12; var channels = 1; var bits = 16
+        while (pos + 8 <= b.capacity()) {
+            val id = String(ByteArray(4) { b.get(pos + it) }, Charsets.US_ASCII); val size = b.getInt(pos + 4)
+            if (id == "fmt ") { channels = b.getShort(pos + 10).toInt(); rate = b.getInt(pos + 12); bits = b.getShort(pos + 22).toInt() }
+            if (id == "data") {
+                if (bits != 16) return null
+                val n = minOf(size, b.capacity() - pos - 8) / 2 / maxOf(1, channels)
+                return FloatArray(n) { i -> b.getShort(pos + 8 + i * 2 * channels) / 32768f }.takeIf { it.isNotEmpty() }
+            }
+            pos += 8 + size + (size and 1)
+        }
+        return null
     }
 
     @Synchronized
     fun release() {
-        runCatching { tts?.release() }
+        runCatching { tts?.stop(); tts?.shutdown() }
         tts = null
-        lexicon = null
     }
 
-    private fun peakAbs(samples: FloatArray): Float {
-        var peak = 0f
-        for (s in samples) {
-            val a = if (s < 0f) -s else s
-            if (a > peak) peak = a
-        }
-        return peak
+    companion object {
+        private const val TAG = "AndroOfflineTts"
+        private const val INIT_TIMEOUT_S = 8L
     }
-
-    private fun hasAsset(path: String): Boolean =
-        runCatching { context.assets.open(path).close(); true }.getOrDefault(false)
-
-    private fun loadLexiconIfPresent(): Set<String>? {
-        if (!hasAsset(AndroVoiceModels.TTS_LEXICON)) {
-            Log.i(TAG, "TTS_LEXICON_NOT_BUNDLED oovSpelling=false")
-            return null
-        }
-        return runCatching {
-            context.assets.open(AndroVoiceModels.TTS_LEXICON)
-                .bufferedReader()
-                .useLines { lines ->
-                    lines.map { it.substringBefore(' ').lowercase() }
-                        .filter { it.isNotBlank() }
-                        .toHashSet()
-                }
-        }.onFailure { Log.w(TAG, "TTS lexicon read failed", it) }.getOrNull()
-    }
-
-    private fun copyDataDirToFilesystem(): String? {
-        val root = context.getExternalFilesDir(null) ?: return null
-        val destination = File(root, AndroVoiceModels.TTS_DATA_DIR)
-        return runCatching {
-            copyAssetTree(AndroVoiceModels.TTS_DATA_DIR, destination)
-            val required = listOf("phontab", "phonindex", "phondata", "intonations")
-            val missing = required.filterNot { File(destination, it).isFile }
-            if (missing.isNotEmpty()) throw IOException("Incomplete espeak data: ${missing.joinToString()}")
-            destination.absolutePath
-        }.onFailure { Log.e(TAG, "espeak data copy failed", it) }.getOrNull()
-    }
-
-    private fun copyAssetTree(assetPath: String, destination: File) {
-        val children = context.assets.list(assetPath) ?: emptyArray()
-        if (children.isEmpty()) {
-            destination.parentFile?.mkdirs()
-            context.assets.open(assetPath).use { input ->
-                FileOutputStream(destination, false).use { output -> input.copyTo(output, 64 * 1024) }
-            }
-            return
-        }
-        if (!destination.exists() && !destination.mkdirs()) throw IOException("Cannot create ${destination.absolutePath}")
-        children.forEach { child -> copyAssetTree("$assetPath/$child", File(destination, child)) }
-    }
-
-    companion object { private const val TAG = "AndroOfflineTts" }
 }

@@ -20,8 +20,8 @@ configurations.all {
             "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0",
             "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0",
             "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0",
-            // sherpa-onnx 1.13.4 Android JNI is built against ORT 1.27.0.
-            // Force the exact same native runtime so Gradle cannot select 1.29.x.
+            // ONNX Runtime for the on-phone search and re-ranker models (E5, mMiniLM), pinned to 1.27.0.
+            // (sherpa-onnx, which needed this exact version, was removed on 30 Nov 2026.)
             "com.microsoft.onnxruntime:onnxruntime-android:1.27.0"
         )
     }
@@ -106,10 +106,6 @@ android {
             // Package only one copy when duplicates exist.
             pickFirsts += "**/libonnxruntime.so"
 
-            // Sherpa ONNX native libraries.
-            pickFirsts += "**/libsherpa-onnx-jni.so"
-            pickFirsts += "**/libsherpa-onnx-c-api.so"
-            pickFirsts += "**/libsherpa-onnx-cxx-api.so"
         }
     }
 }
@@ -177,9 +173,8 @@ dependencies {
     // Sherpa-ONNX — Offline TTS
     // -------------------------------------------------------------------------
 
-    implementation(
-        "com.github.k2-fsa:sherpa-onnx:1.13.4"
-    )
+    // 30 Nov 2026: sherpa-onnx (Piper English voice, compiled-in GPL espeak-ng) removed; English read-aloud uses the
+    // phone's Android text-to-speech engine, like Hindi (AndroOfflineTts).
 
 
     // -------------------------------------------------------------------------

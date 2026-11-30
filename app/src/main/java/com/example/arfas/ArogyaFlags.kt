@@ -56,6 +56,9 @@ object ArogyaFlags {
      *  (6/20 -> 0/20) came from the changed prompt, not from the rule. Off = the exact prompt V2 path (17/17). The
      *  Advanced switch stays for testing. */
     @Volatile var sopSickCheck = false
+
+    /** 30 Nov 2026: Ask SOP withholds a point whose cited page does not support it (SopCiteSupport, one re-ranker call; both builds). */
+    @Volatile var sopCiteSupport = true
     /** 29 Nov 2026 (project owner: guide search felt slow): while the planner runs, the worker's own words are searched and
      *  their (question, passage) re-ranker pairs are read ahead (SopOnDeviceRag.prefetch). Same results, less waiting. */
     @Volatile var sopPrefetch = true

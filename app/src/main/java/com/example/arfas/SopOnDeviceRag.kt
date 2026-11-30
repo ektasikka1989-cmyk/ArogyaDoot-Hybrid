@@ -21,6 +21,8 @@ internal class SopOnDeviceRag(
     private val deadlineMs: Long = OUTER_DEADLINE_MS,
     /** Cross-encoder logits for (question, passage) pairs, or null when the re-ranker is not ready (lane order is kept). */
     private val rerank: suspend (List<Pair<String, String>>) -> FloatArray? = { null },
+    /** 30 Nov 2026: withhold points whose cited page does not support them (SopCiteSupport). Off unless the caller turns it on. */
+    private val citeSupport: () -> Boolean = { false },
     /** 29 Nov 2026 (project owner): a question with 2-3 problems is answered one problem at a time (SopProblemAnswers).
      *  false = one combined answer, exactly as in the main ArogyaDoot app. */
     private val perProblem: () -> Boolean = { false },
@@ -308,7 +310,8 @@ internal class SopOnDeviceRag(
                 val failed = raw == null && lastInferFailed
                 val (action, drafted) = SopRagAnswer.splitAction(raw?.let(SopRagAnswer::trimLoop).orEmpty())
                 // Tag lines (ASK / DIFFERENT / NOT FOUND) are not acted on per problem; the sentence after NOT FOUND is kept.
-                val text = SopProblemAnswers.renumber(SopRagDecision.tags(drafted).body, p, all)
+                val text0 = SopProblemAnswers.renumber(SopRagDecision.tags(drafted).body, p, all)
+                val text = if (!citeSupport()) text0 else SopCiteSupport.check(text0, all.map(SopRagAnswer::rerankText), (SopRagLanguage.style(original)==SopRagLanguage.Style.HINDI_SCRIPT), rerank).text
                 val ok = SopProblemAnswers.cited(text)
                 val status = if (ok) SopProblemAnswers.DONE else if (failed || raw == null) SopProblemAnswers.NOT_FINISHED else SopProblemAnswers.NOT_FOUND
                 val w = setProblem(i) { it.copy(status = status, answer = if (ok) text else "", action = action,
@@ -341,7 +344,11 @@ internal class SopOnDeviceRag(
         val raw=ask("answer",SopRagAnswer.prompt(original,told,chosen),ANSWER_OUTPUT_TOKENS)
         val timedOut=raw==null && lastInferFailed
         // 23 Nov 2026: the ACTION line (prompt rule 10) is taken off before the citation checks and shown as a strip.
-        val (action,drafted)=SopRagAnswer.splitAction(raw?.let(SopRagAnswer::trimLoop).orEmpty())
+        val (action,draft0)=SopRagAnswer.splitAction(raw?.let(SopRagAnswer::trimLoop).orEmpty())
+        // 30 Nov 2026: points whose cited page does not support them are withheld (SopCiteSupport; one re-ranker call).
+        val cite=if (!citeSupport()) SopCiteSupport.Result(draft0,0,0) else SopCiteSupport.check(draft0,chosen.map(SopRagAnswer::rerankText),(SopRagLanguage.style(original)==SopRagLanguage.Style.HINDI_SCRIPT),rerank)
+        val drafted=if (!citeSupport()) cite.text else SopCiteSupport.withoutDelayedReferral(cite,action==SopRagAnswer.ACTION_REFER,(SopRagLanguage.style(original)==SopRagLanguage.Style.HINDI_SCRIPT)).text
+        trace("rag cite_support checked=${cite.checked} withheld=${cite.withheld}")
         val cards=labelled.mapIndexed { i,(src,concern) -> SopEvidenceCard(concern,src.passage.trim(),"","",listOf(i+1),src,true) }
         // A planned concern that got no passage of its own is named on screen (it may still be covered by a shared passage).
         val uncovered=if (labelled.any { it.second.isNotBlank() }) expanded.filter { c -> labelled.none { it.second==c } } else emptyList()

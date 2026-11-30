@@ -141,6 +141,7 @@ Steps:
 4. Copy numbers exactly as the passage writes them: doses, ages, days, weeks, and how often (daily, weekly).
 5. Cover every problem she asked about. If no passage covers one of them, say so in one short line. Most questions are answered by at least one passage.
 6. Do not add anything that is not in the passages.
+7. Use advice only for the exact problem the passage names, not for a similar one. If she must refer today, give only what to do before and on the way to referral: no home treatment and no "refer if it does not improve".
 
 Write exactly in this format:
 ACTION: one of REFER TODAY, TELL THE ANM, CARE AT HOME, INFORMATION

@@ -21,7 +21,7 @@ ASHAs manage paper records, visits and extensive official guidelines, often with
 - Registers, ANC/HBNC/HBYC visit forms, ASHA diary, dashboard and due visits.
 - Today's Practice: micro-learning with feedback, explanations and guideline citations.
 - Drug-kit inventory and guided demonstration.
-- Offline speech recognition: whisper.cpp with the multilingual Whisper base model (ggml, f16). Read-aloud: English with the Piper `en_US-lessac-medium` voice (Sherpa-ONNX conversion) bundled in the APK (its training-data licence and the GPL espeak-ng code it needs are unresolved, see [notices](THIRD_PARTY_NOTICES.md)); Hindi with the phone's Android text-to-speech engine (needs a Hindi voice installed on the phone).
+- Offline speech recognition: whisper.cpp with the multilingual Whisper base model (ggml, f16). Read-aloud: English and Hindi with the phone's own Android text-to-speech engine (offline when an offline voice for that language is installed on the phone; no voice is bundled).
 
 ## Hybrid architecture
 

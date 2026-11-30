@@ -113,7 +113,7 @@ object PramaanSelfTest {
             hindiVoice.release()
             val offlineTts = AndroOfflineTts(context)
             val ttsOk = runCatching { offlineTts.ensureInitialized() }.getOrDefault(false)
-            add(Check("Voice", "English speech output (bundled offline voice)", ttsOk, 0, if (ttsOk) "ready" else "voice/tts assets missing or failed"))
+            add(Check("Voice", "English speech output (phone's English voice)", ttsOk, 0, if (ttsOk) "ready" else "missing: Settings → General management → Text-to-speech → install English"))
             offlineTts.release()
 
             // ── Chat, knowledge base OFF ─────────────────────────────────────────

@@ -1,10 +1,7 @@
-Third-party license texts shipped inside the ArogyaDoot Hybrid APK.
+Third-party licence notes for the ArogyaDoot Hybrid APK.
 
-espeak-ng-COPYING.txt
-  GNU General Public License v3 (or later) of espeak-ng, https://github.com/espeak-ng/espeak-ng
-  Applies to assets/voice/tts/espeak-ng-data/, which is bundled unmodified as distributed with the
-  Sherpa-ONNX Piper voice models (https://github.com/k2-fsa/sherpa-onnx). Its complete source,
-  including these data files, is available from the espeak-ng repository above.
+Since 30 Nov 2026 the APK bundles no espeak-ng code or data and no Piper voice: English and Hindi read-aloud use the
+phone's own Android text-to-speech engine. Speech-to-text uses whisper.cpp (MIT) with the multilingual Whisper base model.
 
-The full inventory of third-party software, models and documents is in THIRD_PARTY_NOTICES.md in the
-source repository: https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid
+The full inventory of third-party software, models and documents is in THIRD_PARTY_NOTICES.md in the source repository:
+https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid
