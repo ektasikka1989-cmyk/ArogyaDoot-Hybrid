@@ -4,6 +4,25 @@ Status: measured results only. Every row says what was run, where, and on which 
 been run yet; they are filled in only from an actual run. Retrieval coverage, generated-answer quality and clinical
 safety are reported separately and must not be read as one another.
 
+## Highlights: successful demonstrations on a physical Android phone
+
+The V4b candidate demonstrated both Gemini Nano and Firebase Cloud inference, local MCP extraction, offline Whisper decoding, quota detection with subsequent local routing, and citation support checking. These are observed individual runs, not clinical validation or a comprehensive acceptance test.
+
+| Demonstration | Observed result |
+|---|---|
+| Local MCP AI extraction | Completed in 26.32 s; total card processing 42.97 s |
+| Local Ask SOP | Successful run completed in 99.80 s |
+| Firebase Cloud voice form filling | Completed in 41.20 s |
+| Whisper initialization and decode | Approximately 3.51 s |
+| Citation tokenization | 1.22 s in the recorded 29-pair call |
+| Reranker parity check | 8/8 |
+| Citation support | 24 statements checked; one withheld |
+| Free-tier quota handling | Quota detection and subsequent local routing observed |
+
+Detailed historical results, unsuccessful attempts and pending checks remain below for transparent evaluation. No raw patient-bearing logs are published.
+
+
+
 ## 1. Measured (laptop, 29–30 November 2026)
 
 | Area | What was run | Result | Where / evidence |

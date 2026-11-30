@@ -10,19 +10,79 @@ Built for **#BuildHybridAI 2026** | Android  |  Kotlin  |  Firebase AI Logic  | 
 
 The APK is a **debug-signed test build** (Android debug certificate, not Play-signed; Android may warn before installing it), built and tested in the development worktree before the public source transfer; the public tag records the transferred application source, not a fresh build; its size and SHA-256 are in the `.sha256` and `BUILD_INFO.txt` files attached to the release. Earlier releases stay available for traceability. Android 8+ arm64 installation compatibility does not imply Gemini Nano support. Nano requires a compatible AICore device and initial provisioning. Use synthetic records for evaluation.
 
-## What we achieved during BuildHybridAI 2026
+## A frontline healthcare co-worker — not just a chatbot
 
-ArogyaDoot's competition-period work integrates Gemini Nano and Firebase AI Logic into an existing ASHA application, with explicit local/cloud routing, privacy-aware processing, quota-aware fallback, statement-level citation support checks, optimized MCP extraction, and responsive voice and AI workflows.
+ASHAs support communities of roughly 1,000–2,000 people, depending on the setting. ArogyaDoot brings their paper records, household visits, official guidelines and learning activities into one Android workflow. Its core design goal is to keep assistance available where connectivity cannot be taken for granted.
 
-**Measured improvements on a physical phone (V3 to V4b):**
+![Illustrated ASHA challenges and ArogyaDoot responses](docs/images/asha-challenges.svg)
 
-| Workflow | V3 | V4b | Reduction |
-|---|---:|---:|---:|
-| MCP AI extraction | 93.84 s | 26.32 s | 72% |
-| Citation tokenization | 36.21 s | 1.22 s | 97% |
-| Successful local Ask SOP | 147.65 s | 99.80 s | 32% |
+## Experience the complete ASHA workflow
 
-These individual runs demonstrate substantial improvements, not controlled benchmark averages. Both Nano and Firebase Cloud inference were observed. Detailed methodology, remaining acceptance checks and historical results are in [test evidence](docs/TEST_RESULTS.md).
+![Illustrated daily workflow](docs/images/asha-workflow.svg)
+
+| Field task | ArogyaDoot capability |
+|---|---|
+| Prepare household visits | Beneficiary registers, due-visit dashboard and diary |
+| Read existing paper records | MCP card OCR, Gemini Nano extraction and confirmation |
+| Document observations | Offline Whisper transcription and AI-assisted structured forms |
+| Find relevant guidance | Ask SOP across 68 official documents and 5,389 indexed passages; document/page citations |
+| Continue care | ANC, HBNC and HBYC forms, immunization tracking, follow-ups and medicine inventory |
+| Learn continuously | Today's Practice: select an answer, receive feedback, read explanations and guideline references |
+
+## Why hybrid AI is essential
+
+![Illustrated hybrid routing and privacy boundaries](docs/images/hybrid-privacy.svg)
+
+```mermaid
+flowchart TD
+    U[ASHA task] --> P{Privacy and task policy}
+    P -->|Sensitive photo| O[Local OCR and Nano]
+    P -->|Eligible AI request| R{Connectivity and preference}
+    R -->|Offline or local first| N[Gemini Nano]
+    R -->|Cloud first and available| C[Firebase AI Logic / Cloud Gemini]
+    C -->|Failure or quota exhausted| N
+    N -->|Eligible connected fallback| C
+    O --> V[Worker review]
+    N --> V
+    C --> V
+    K[Local official knowledge base] --> S[Local retrieval and citation support for Ask SOP]
+    S --> N
+    S --> C
+    V --> D[Guidance or confirmed record update]
+```
+
+### Offline versus connected
+
+| Capability | Offline | Connected |
+|---|---|---|
+| Ask SOP | Gemini Nano | Nano or Cloud Gemini |
+| Guideline retrieval and citation support | Local | Local |
+| MCP and patient photos | Local OCR and Nano | Remain local |
+| Speech recognition | Offline Whisper | Offline Whisper |
+| AI-assisted visit forms | Gemini Nano | Eligible Nano or Cloud |
+| Registers, diary, dashboard, immunization tracking | Available | Available |
+| Today's Practice and medicine inventory | Available | Available |
+| English and Hindi read-aloud | Installed offline voices | Installed offline voices |
+
+On-device generation requires a compatible phone with Nano provisioned. Original PDFs may need an initial download; indexed passages are bundled locally.
+
+### Multilingual and accessible
+
+Ask in English, Hindi or Roman Hindi/Hinglish. Voice input reduces typing, and English/Hindi read-aloud supports workers who prefer listening. For example: “What are newborn danger signs?”, “नवजात शिशु के खतरे के लक्षण क्या हैं?” or “Bacche me khatre ke lakshan kya hain?”
+
+### Privacy-aware by design
+
+Patient card and ID photos follow local-only processing. Eligible cloud text uses best-effort masking where required; masking is not guaranteed anonymization. Worker confirmation precedes extracted record updates. Cloud quota handling pauses unavailable cloud requests and enables eligible Nano fallback. See [privacy details](docs/PRIVACY.md).
+
+### What we built during the competition
+
+The existing ArogyaDoot foundation was transformed into a Google hybrid AI application: Gemini Nano and Firebase AI Logic integration, explicit local/cloud routing, model setup and inference labels, quota-aware fallback, citation support checks, optimized extraction and retrieval, responsive AI workflows and physical-phone testing. See [development disclosure](docs/CHANGELOG_HACKATHON.md).
+
+### See it in action
+
+Start with the [judge quick start](docs/JUDGES_GUIDE.md) and [downloadable release](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/tag/v1.2-hybrid). Successful physical-phone demonstrations and measured engineering improvements are summarized in [test evidence](docs/TEST_RESULTS.md). The diagrams above are illustrations, not app screenshots.
+
+
 
 ## The problem and why hybrid AI matters
 
