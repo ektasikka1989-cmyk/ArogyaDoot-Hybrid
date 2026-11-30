@@ -295,17 +295,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ArogyaNetWatch.register(applicationContext)
         handleSopEvalIntent(intent)
-        // BuildHybridAI 2026: Firebase AI Logic (Gemini Nano + cloud Gemini), then a one-time self-test in the app log.
-        // The self-test (three Gemini Nano answers + one cloud answer) runs once per installed version, not at every start,
-        // so it does not use the phone's AICore quota, battery or the cloud quota each time the app opens.
+        // Also notify when a full-screen demo covers the persistent quota banner.
+        lifecycleScope.launch {
+            ArogyaFirebaseHybrid.cloudQuotaPause.collectLatest { until ->
+                if (until > System.currentTimeMillis()) {
+                    Toast.makeText(this@MainActivity, "Free Cloud AI quota reached. Trying Gemini Nano on this phone.", Toast.LENGTH_LONG).show()
+                    kotlinx.coroutines.delay((until - System.currentTimeMillis()).coerceAtLeast(1L))
+                    ArogyaFirebaseHybrid.cloudQuotaPaused()
+                }
+            }
+        }
+        // Startup checks model status only; never run diagnostic generation during a visit.
         if (ArogyaFirebaseHybrid.init(applicationContext)) lifecycleScope.launch(Dispatchers.IO) {
-            val prefs = getSharedPreferences("arogya_gemini", MODE_PRIVATE)
-            val version = runCatching { packageManager.getPackageInfo(packageName, 0).lastUpdateTime }.getOrDefault(0L)
             kotlinx.coroutines.delay(4000)
-            if (prefs.getLong("selftest_for", -1L) != version) {
-                ArogyaFirebaseHybrid.selfTest(online = runCatching { MetaOnline.hasInternet(applicationContext) }.getOrDefault(false))
-                prefs.edit().putLong("selftest_for", version).apply()
-            } else runCatching { ArogyaFirebaseHybrid.pickNanoOption() }
+            runCatching { ArogyaFirebaseHybrid.pickNanoOption() }
         }
         // Load the speech model once at app start and keep it loaded, so the first mic tap is
         // instant. Short delay so the first screen draws first. Safe to call repeatedly.
@@ -608,6 +611,18 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
+                    val quotaUntil by ArogyaFirebaseHybrid.cloudQuotaPause.collectAsState()
+                    Column(Modifier.fillMaxSize()) {
+                        if (quotaUntil > 0L) {
+                            Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                                    Text("Free Cloud AI quota reached / मुफ्त क्लाउड सीमा पूरी", style = MaterialTheme.typography.labelLarge)
+                                    Text("Trying Gemini Nano when available. Local AI may take longer. / उपलब्ध होने पर फोन का Gemini Nano इस्तेमाल होगा।", style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { ArogyaFirebaseHybrid.retryCloud() }) { Text("Retry Cloud / फिर कोशिश करें") }
+                                }
+                            }
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (showArogyaVisits) ArogyaVisitScreen(
                         knowledgeName = knowledgePacks.firstOrNull { it.active }?.displayName.orEmpty(),
                         knowledgeReady = knowledgeReady && knowledgePacks.any { it.active && it.displayName.contains("ASHA", ignoreCase = true) },
@@ -710,6 +725,8 @@ class MainActivity : ComponentActivity() {
                         onEndSession = { finishSession() }
                     )
 
+                        }
+                    }
                     // Settings stays an overlay in both Idle and Live states.
                     if (showSettingsFromSession) {
                         SettingsDialog(

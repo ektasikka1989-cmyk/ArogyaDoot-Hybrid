@@ -18,7 +18,7 @@ safety are reported separately and must not be read as one another.
 | Bundled assets | APK contents compared with upstream files | English voice = Piper `en_US-lessac-medium` (byte-identical to sherpa-onnx `vits-piper-en_US-lessac-medium`); espeak-ng code is compiled into the sherpa-onnx libraries and its data is bundled. Licensing open items in [notices](../THIRD_PARTY_NOTICES.md) | SHA-256, `strings` |
 | Secrets | Repository tree and full history (all branches): API-key, token and private-key patterns; key, keystore and `local.properties` files. Published APK: same patterns | None in the repository. The APK contains the Firebase Android API key and app ID (needed by the Firebase client; not a secret by design, to be restricted to the app's package and signing certificate). No Groq, OpenAI, GitHub or other keys | `git grep`, `git log -p`, `strings` on the dex files |
 
-## 2. Pending (phone)
+## 2. Earlier phone acceptance checklist (not all items completed in V4b)
 
 Fill each row from an actual run: date, APK SHA-256, source commit, phone, Android and AICore versions, Nano model and
 status, network state, the model label shown, latency, expected and observed result, failures.
@@ -41,3 +41,19 @@ status, network state, the model label shown, latency, expected and observed res
 | Clinical validation | Pending (antenatal danger-sign rules await clinical review) |
 
 [Host test instructions](../tools/host-tests/README.md)  |  [Retrieval methodology](../tools/eval/ask_sop_audit/README.md)  |  [Ask SOP evaluation](../tools/eval/hybrid_sop/e2e/README.md)
+
+## 3. V4b physical-phone observations (30 November 2026)
+
+Debug APK SHA-256: `7b1b78c6aeefeb12ad16194c883570f689cad0644b80d79a39e76ebcb11ca6eb`.
+Single observed runs, not controlled averages or clinical validation. Raw phone logs are not distributed for privacy.
+
+| Measurement | V3 | V4b |
+|---|---:|---:|
+| MCP Nano extraction | 93.84 s | 26.32 s |
+| MCP total | - | 42.97 s |
+| Citation tokenization | 36.21 s | 1.22 s |
+| Successful local Ask SOP | 147.65 s | 99.80 s |
+| Whisper initialization and decode | approx. 5 s | approx. 3.51 s |
+| Cloud voice form filling | - | 41.20 s |
+
+Cloud quota detection and subsequent local routing were observed. One Ask SOP attempt reached its 180 s deadline after a 120 s cloud planning timeout. Reranker parity check: 8/8. Citation verification checked 24 statements and withheld one. MCP extracted 7 fields; voice form populated 11/23 fields. Field accuracy, clinical quality, quota banner/restart behavior, fresh-install acceptance, full offline airplane-mode acceptance and a full post-patch host-suite rerun remain unverified. Previous laptop results above are historical, not final Nano accuracy measurements.

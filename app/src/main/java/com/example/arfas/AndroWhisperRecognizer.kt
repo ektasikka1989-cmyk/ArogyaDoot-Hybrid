@@ -261,11 +261,12 @@ class AndroWhisperRecognizer(private val context: Context) {
                     return ""
                 }
             }
-            if (!preview) Log.i(
+            // Timing only; never emit transcript excerpts containing patient information.
+            Log.i(
                 TAG,
-                "$logTag language=${useParams.language} " +
+                "$logTag language=${useParams.language} preview=$preview " +
                     "duration=${audio.size * 1000L / AndroAudioRecorder.SAMPLE_RATE}ms " +
-                    "inference=${System.currentTimeMillis() - started}ms text='${text.take(120)}'"
+                    "inference=${System.currentTimeMillis() - started}ms chars=${text.length}"
             )
             return text
         }

@@ -189,9 +189,12 @@ internal class SopOnDeviceRag(
         suspend fun fetch(q: String) {
             currentCoroutineContext().ensureActive()
             if (q.isBlank() || lanes.keys.any { norm(it)==norm(q) }) return
+            val laneStarted = System.nanoTime()
+            val reused = early != null && q == facts
             val lane = try { early?.takeIf { q == facts } ?: retrieve(q) }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { trace("rag retrieval_failed type=${e.javaClass.simpleName}"); SopRetrievalLane(emptyList(),true) }
+            trace("perf stage=retrieval ms=${(System.nanoTime() - laneStarted) / 1_000_000} reused=$reused candidates=${lane.sources.size}")
             degraded = degraded || lane.degraded
             best[q] = lane.best
             for (source in lane.sources.take(LANE_DEPTH)) {
@@ -222,7 +225,9 @@ internal class SopOnDeviceRag(
         val plan=SopRagPlan.parse(ask("planning",SopRagPlan.prompt(original,turns.map { it.reply },attachment),PLAN_OUTPUT_TOKENS))
         // The background work stops after its current re-ranker call (at most PREFETCH_PAIRS pairs), so search and
         // re-ranking below never run at the same time as it.
+        val joinStarted = System.nanoTime()
         stopEarly.set(true); earlyJob?.join()
+        trace("perf stage=prefetch_join ms=${(System.nanoTime() - joinStarted) / 1_000_000} enabled=${earlyJob != null}")
         trace("rag plan parsed=${plan.parsed} scope=${plan.scope} concerns=${plan.concerns.size}")
         // The planner's "not a health question" no longer stops the search (21 Nov 2026): a misjudged real question
         // would get nothing. With no concerns the worker's own words are searched; Gemma says when nothing fits.
@@ -248,7 +253,9 @@ internal class SopOnDeviceRag(
         val said=turns.map { it.reply }
         // 23 Nov 2026: worker facts (ages, months) are not added to re-ranker queries; measured on the 8th-month bleeding
         // question they pulled the antenatal page out of the top 3. Facts still reach Gemma through the question and replies.
+        val rankStarted = System.nanoTime()
         val shortlist=SopRagAnswer.chooseWithConcerns(original,emptyList(),expanded,pool,rerank,SopRagAnswer.SHORTLIST)
+        trace("perf stage=shortlist ms=${(System.nanoTime() - rankStarted) / 1_000_000} candidates=${pool.size} concerns=${expanded.size} requestedPairs=${pool.size * (expanded.size + 1)}")
         // A reply to a follow-up question is passed with the question it answers, so "3 days" is not read on its own.
         val told=turns.map { t -> if (t.questions.isNotBlank()) "${t.reply.trim()} (her answer to: ${t.questions.trim()})" else t.reply }
         // 29 Nov 2026 (project owner): two or three problems -> each problem is answered on its own, from the shortlist
@@ -346,7 +353,9 @@ internal class SopOnDeviceRag(
         // 23 Nov 2026: the ACTION line (prompt rule 10) is taken off before the citation checks and shown as a strip.
         val (action,draft0)=SopRagAnswer.splitAction(raw?.let(SopRagAnswer::trimLoop).orEmpty())
         // 30 Nov 2026: points whose cited page does not support them are withheld (SopCiteSupport; one re-ranker call).
+        val citeStarted = System.nanoTime()
         val cite=if (!citeSupport()) SopCiteSupport.Result(draft0,0,0) else SopCiteSupport.check(draft0,chosen.map(SopRagAnswer::rerankText),(SopRagLanguage.style(original)==SopRagLanguage.Style.HINDI_SCRIPT),rerank)
+        trace("perf stage=citation_check ms=${(System.nanoTime() - citeStarted) / 1_000_000}")
         val drafted=if (!citeSupport()) cite.text else SopCiteSupport.withoutDelayedReferral(cite,action==SopRagAnswer.ACTION_REFER,(SopRagLanguage.style(original)==SopRagLanguage.Style.HINDI_SCRIPT)).text
         trace("rag cite_support checked=${cite.checked} withheld=${cite.withheld}")
         val cards=labelled.mapIndexed { i,(src,concern) -> SopEvidenceCard(concern,src.passage.trim(),"","",listOf(i+1),src,true) }

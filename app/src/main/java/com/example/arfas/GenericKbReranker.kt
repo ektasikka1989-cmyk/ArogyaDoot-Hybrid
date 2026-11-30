@@ -186,14 +186,39 @@ class GenericKbReranker(
     suspend fun scorePairs(pairs: List<Pair<String, String>>): FloatArray? {
         if (!ready()) return null
         if (pairs.isEmpty()) return FloatArray(0)
+        // Deduplicate exact pairs only. Re-expand scores to the original indices so
+        // caller dimensions, candidate ordering and ranking logic remain unchanged.
+        val unique = LinkedHashMap<Pair<String, String>, Int>()
+        val indices = pairs.map { pair -> unique.getOrPut(pair) { unique.size } }
+        if (unique.size < pairs.size) {
+            Log.i(TAG, "PERF_RERANK_DEDUP requested=${pairs.size} unique=${unique.size}")
+            val scores = scorePairs(unique.keys.toList()) ?: return null
+            return FloatArray(pairs.size) { scores[indices[it]] }
+        }
         val started = System.currentTimeMillis()
         val keys = pairs.map { pairKey(it.first, it.second) }
         val out = FloatArray(pairs.size)
         val missing = ArrayList<Int>()
         synchronized(scoreCache) { keys.forEachIndexed { i, k -> scoreCache[k]?.let { out[i] = it } ?: missing.add(i) } }
         val fresh = if (missing.isEmpty()) FloatArray(0) else withContext(Dispatchers.IO) {
-            val rows = missing.map { i -> pairIds(pairs[i].first, pairs[i].second) ?: return@withContext null }
-            scoreRows(rows)
+            val tokenStarted = System.nanoTime()
+            // One request-local cache. The same tokenizer is called with exactly
+            // the same normalized string and maxPieces. No persistent patient text.
+            val tokenCache = HashMap<Pair<String, Int>, IntArray>()
+            var tokenMisses = 0
+            val tokenize: (String, Int) -> IntArray? = { text, maxPieces ->
+                val key = text to maxPieces
+                tokenCache[key] ?: pieces(text, maxPieces)?.also {
+                    tokenCache[key] = it
+                    tokenMisses++
+                }
+            }
+            val rows = missing.map { i -> pairIds(pairs[i].first, pairs[i].second, tokenize) ?: return@withContext null }
+            Log.i(TAG, "PERF_RERANK_TOKENIZE pairs=${missing.size} calls=$tokenMisses ms=${(System.nanoTime() - tokenStarted) / 1_000_000}")
+            val modelStarted = System.nanoTime()
+            scoreRows(rows).also {
+                Log.i(TAG, "PERF_RERANK_ONNX pairs=${rows.size} ms=${(System.nanoTime() - modelStarted) / 1_000_000}")
+            }
         }
         if (fresh != null) {
             synchronized(scoreCache) { missing.forEachIndexed { j, i -> out[i] = fresh[j]; scoreCache[keys[i]] = fresh[j] } }
@@ -210,11 +235,11 @@ class GenericKbReranker(
     }
 
     /** XLM-R pair layout <s> q </s></s> p </s>, passage truncated to fit (as HF "only_second"). */
-    private fun pairIds(question: String, passage: String): LongArray? {
-        val q = pieces(collapse(question), MAX_QUERY_PIECES) ?: return null
+    private fun pairIds(question: String, passage: String, tokenize: (String, Int) -> IntArray? = pieces): LongArray? {
+        val q = tokenize(collapse(question), MAX_QUERY_PIECES) ?: return null
         val room = MAX_PAIR_TOKENS - q.size - 4
         if (room < 16) return null
-        val body = pieces(collapse(passage), room) ?: return null
+        val body = tokenize(collapse(passage), room) ?: return null
         return LongArray(q.size + body.size + 4).also { ids ->
             var k = 0
             ids[k++] = BOS

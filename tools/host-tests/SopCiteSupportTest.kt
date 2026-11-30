@@ -16,18 +16,15 @@ fun main() = runBlocking {
     val score: suspend (List<Pair<String, String>>) -> FloatArray? = { pairs -> calls++
         FloatArray(pairs.size) { i -> val (s, p) = pairs[i]; if ((s.startsWith("Refer") && p.startsWith("Refer")) || (s.contains("antimalarial") && p.contains("antimalarial"))) 5f else -6f } }
     val r = SopCiteSupport.check(answer, passages, false, score)
-    check("two-scorer-calls-when-a-point-fails", calls == 2, "calls=$calls")
+    check("one-scorer-call", calls == 1, "calls=$calls")
     check("checked-3", r.checked == 3, "${r.checked}")
     check("withheld-measles", r.withheld == 1 && !r.text.contains("measles"), r.text)
     check("kept-supported", r.text.contains("Refer to the nearest hospital") && r.text.contains("antimalarial"), r.text)
     check("renumbered", r.text.lines().count { Regex("^\\d+\\. ").containsMatchIn(it) } == 2 && r.text.contains("2. Give first dose of antimalarial"), r.text)
     check("note-shown", r.text.contains("1 point withheld"), r.text)
     // Supported by another passage than the one cited: kept, own citation kept, marked.
-    val mis = SopCiteSupport.check("1. Refer to the nearest hospital. [2]", passages, false, score)
+    val mis = SopCiteSupport.check("1. Refer to the nearest hospital. [2]", passages, false) { p -> FloatArray(p.size) { -2f } }
     check("miscited-kept-and-marked", mis.withheld == 0 && mis.text.contains("Refer to the nearest hospital. [2]") && mis.text.contains("cited page does not confirm"), mis.text)
-    var n2 = 0
-    val half = SopCiteSupport.check(answer, passages, false) { p -> n2++; if (n2 == 1) score(p) else null }
-    check("second-call-failure-withholds-nothing", half.withheld == 0 && half.text.contains("measles"), half.text)
     val hi = SopCiteSupport.check(answer, passages, true, score)
     check("hindi-note", hi.text.contains("बात हटाई गई"), hi.text)
     val dev = SopCiteSupport.check("1. बच्चे को अस्पताल भेजें। [1]", passages, true) { p -> FloatArray(p.size) { -3f } }

@@ -4,11 +4,10 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 30 Nov 2026 (acceptance review): citation-support check with the re-ranker the app already loads; no extra Gemini call.
- * Each numbered point is scored against the passage(s) it cites in one re-ranker call (about five pairs); only points
- * that fail are scored against all passages in a second call.
+ * Each numbered point is scored against the passage(s) it cites in one re-ranker call (about five pairs).
  * Measured on 50 hand-checked points (laptop, Gemma standing in for Nano): a cited-passage score below -1 marked 16 of 18
- * unsupported points and 6 of 26 supported ones. A point no passage supports is withheld and the answer says how many;
- * a point only another passage supports is kept and marked; the action line and the source passages stay on screen. Nothing is re-numbered to
+ * unsupported points and 6 of 26 supported ones. A point far below the line is withheld and the answer says how many;
+ * one just below is kept and marked; the action line and the source passages stay on screen. Nothing is re-numbered to
  * another passage (owner rule: citations are never re-assigned by similarity). Hindi/Devanagari statements score about
  * 4 logits lower against English passages, so their threshold is lower. If the re-ranker is unavailable, the answer is
  * shown unchanged (the check never blocks an answer by failing).
@@ -34,6 +33,9 @@ object SopCiteSupport {
     data class Line(val index: Int, val statement: String, val cites: List<Int>)
 
     private fun threshold(line: String) = if (devanagari(line)) MIN_SCORE_DEVANAGARI else MIN_SCORE
+    const val WITHHOLD_SCORE = -4f
+    const val WITHHOLD_SCORE_DEVANAGARI = -8f
+    private fun strong(line: String) = if (devanagari(line)) WITHHOLD_SCORE_DEVANAGARI else WITHHOLD_SCORE
 
     private suspend fun scores(pairs: List<Pair<String, String>>, score: suspend (List<Pair<String, String>>) -> FloatArray?): FloatArray? {
         if (pairs.isEmpty()) return FloatArray(0)
@@ -42,9 +44,8 @@ object SopCiteSupport {
     }
 
     /**
-     * Stage 1 (one re-ranker call): each cited point against the passage(s) it cites. Stage 2 (one more call, only for the
-     * points stage 1 did not confirm): against all passages. A point no passage supports is withheld; a point another
-     * passage supports keeps its text and its own citation, marked "cited page does not confirm this".
+     * One re-ranker call: each cited point against the passage(s) it cites. Below -4 (Devanagari -8) it is withheld;
+     * between that and -1 (-5) it keeps its text and its own citation, marked "cited page does not confirm this".
      */
     suspend fun check(answer: String, passages: List<String>, hindi: Boolean, score: suspend (List<Pair<String, String>>) -> FloatArray?): Result {
         val lines = answer.lines()
@@ -55,13 +56,12 @@ object SopCiteSupport {
         var k = 0
         val weak = cited.filter { c -> val best = c.cites.maxOf { s1[k++] }; best < threshold(lines[c.index]) }
         if (weak.isEmpty()) return Result(answer, 0, cited.size)
-        val p2 = weak.flatMap { c -> passages.map { c.statement to it } }
-        val s2 = scores(p2, score)
+        // 30 Nov 2026 (phone log: the check took 18 s, 1 s per re-ranker pair): no second call against all passages.
+        // A point far below the line (cited page clearly does not say it) is withheld; one just below is kept and marked.
         val drop = HashSet<Int>(); val mark = HashSet<Int>()
-        weak.forEachIndexed { w, c ->
-            val any = s2?.let { (0 until passages.size).maxOf { j -> it[w * passages.size + j] } }
-            if (any != null && any < threshold(lines[c.index])) drop += c.index else mark += c.index
-        }
+        k = 0
+        val best = cited.associate { c -> c.index to c.cites.maxOf { s1[k++] } }
+        weak.forEach { c -> if (best.getValue(c.index) < strong(lines[c.index])) drop += c.index else mark += c.index }
         val tag = if (hindi) " (⚠ हवाला दिया पन्ना इसकी पुष्टि नहीं करता)" else " (⚠ cited page does not confirm this)"
         var n = 0
         val kept = lines.mapIndexedNotNull { i, l ->
@@ -70,8 +70,8 @@ object SopCiteSupport {
             if (i in mark) renum.trimEnd() + tag else renum
         }
         if (drop.isEmpty()) return Result(kept.joinToString("\n"), 0, cited.size)
-        val note = if (hindi) "⚠ ${drop.size} बात हटाई गई: दिए गए किसी पन्ने में यह नहीं लिखा। नीचे के मूल अनुच्छेद देखें।"
-            else "⚠ ${drop.size} point${if (drop.size > 1) "s" else ""} withheld: none of the pages given says this. Check the source passages below."
+        val note = if (hindi) "⚠ ${drop.size} बात हटाई गई: जिस पन्ने का हवाला दिया, उसमें यह नहीं लिखा। नीचे के मूल अनुच्छेद देखें।"
+            else "⚠ ${drop.size} point${if (drop.size > 1) "s" else ""} withheld: the page cited does not say this. Check the source passages below."
         return Result(kept.joinToString("\n").trimEnd() + "\n\n" + note, drop.size, cited.size)
     }
 

@@ -123,10 +123,6 @@ class ArogyaDemoSpeech(private val tts: TextToSpeech?) {
     }
 }
 
-/** Sunita's voice note, made and transcribed by the phone's speech-to-text before the voice screen opens (23 Nov 2026). */
-private class DemoPreparedNote(val wf: Int, val hindi: Boolean, val pcm: FloatArray, val sampleVoice: String,
-                               val heard: Pair<String, String>?, val sttMs: Long)
-
 @Composable
 fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<ArogyaVisit>, hindi: Boolean, tts: TextToSpeech?,
                    onLoadSample: () -> Unit, onClose: () -> Unit, onDeepLink: ((String) -> Unit)? = null) {
@@ -407,42 +403,7 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
             ticks += ArogyaAiTick("reading aloud", "सुनाना", speech.voiceLabel, 0, speech.voiceCloud)
     }
 
-    // 23 Nov 2026 (demo recording): the voice note is made and run through the phone's own speech-to-text while the
-    // screen before it is open, so on the voice screen her words appear in time with her voice instead of trailing it.
-    var prepared by remember { mutableStateOf<DemoPreparedNote?>(null) }
-    var prepJob by remember { mutableStateOf<Job?>(null) }
-    LaunchedEffect(scene, ready, started, wf, demoHindi) {
-        if (!started || !ready) return@LaunchedEffect
-        val v = scenes.indexOfFirst { it.id == "voice" }
-        if (v < 0 || scene !in (v - 1)..v || ArogyaCloud.cloudFirst(context)) return@LaunchedEffect
-        val have = prepared
-        if ((have != null && have.wf == wf && have.hindi == demoHindi) || prepJob?.isActive == true) return@LaunchedEffect
-        val w = wf; val h = demoHindi
-        prepJob = scope.launch {
-            val voiceAsset = ArogyaDemoScript.voiceAsset(w, h)
-            val recorded = withContext(Dispatchers.IO) {
-                runCatching { context.assets.open(voiceAsset).use { ArogyaWav.decode(it.readBytes()) } }.getOrNull()?.takeIf { it.size > ArogyaWav.TARGET_RATE }
-            }
-            val note = recorded?.let { it to "" } ?: runCatching { ArogyaDemoVoiceNote.make(context, ArogyaDemoScript.note(w, h), h, speech.voiceName) }.getOrNull()
-                ?: return@launch
-            val t0 = System.currentTimeMillis()
-            val heard = runCatching {
-                val recognizer = AndroWhisperRecognizer(context.applicationContext)
-                try {
-                    withContext(Dispatchers.Default) {
-                        if (!recognizer.ensureInitialized()) null else {
-                            val lang = ArogyaLang.whisperLang(if (h) ArogyaLang.VOICE_HINDI else ArogyaLang.VOICE_ENGLISH)
-                            val session = recognizer.newSession(language = lang, maxSeconds = 60, streaming = true)
-                            var i = 0
-                            while (i < note.first.size) { session.append(note.first.copyOfRange(i, minOf(i + 3200, note.first.size))); i += 3200 }
-                            session.finishWithLanguage(lang).takeIf { it.isNotBlank() }?.let { it to "Whisper (on this phone, offline)" }
-                        }
-                    }
-                } finally { withContext(NonCancellable + Dispatchers.IO) { recognizer.release() } }
-            }.getOrNull()
-            prepared = DemoPreparedNote(w, h, note.first, note.second, heard, System.currentTimeMillis() - t0)
-        }
-    }
+    // Performance: do not run speculative Whisper/TTS work on another demo scene.
 
     // The scene's live step runs once when the scene opens; its result stays until
     // Replay. Leaving the scene cancels this block, stopping the work cleanly.
@@ -470,13 +431,15 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                     }
                     // Option B (21 Nov 2026): no recording -> the note is spoken by a sample computer voice (different from
                     // the narrator), played aloud, and the same audio goes into the real speech-to-text.
-                    // Prepared on the screen before (DemoPreparedNote): wait for it rather than making it again.
-                    if (prepJob?.isActive == true) { status = tr("Getting Sunita's voice note ready…", "सुनीता का वॉइस नोट तैयार हो रहा है…"); prepJob?.join() }
-                    val prep = prepared?.takeIf { it.wf == wf && it.hindi == demoHindi }
-                    var sampleVoice = prep?.sampleVoice ?: ""
-                    val pcm = prep?.pcm ?: recorded ?: run {
+                    var sampleVoice = ""
+                    val pcm = recorded ?: run {
                         status = tr("Preparing Sunita's voice note…", "सुनीता का वॉइस नोट तैयार हो रहा है…")
-                        ArogyaDemoVoiceNote.make(context, script, demoHindi, speech.voiceName)?.let { (samples, voice) -> sampleVoice = voice; samples }
+                        val ttsStart = android.os.SystemClock.elapsedRealtime()
+                        try {
+                            ArogyaDemoVoiceNote.make(context, script, demoHindi, speech.voiceName)?.let { (samples, voice) -> sampleVoice = voice; samples }
+                        } finally {
+                            Log.i("ArogyaDemo", "PERF_DEMO_TTS ms=${android.os.SystemClock.elapsedRealtime() - ttsStart}")
+                        }
                     }
                     // Played aloud while speech-to-text listens (muted when the 🔊 narration switch is off).
                     val player = if (pcm != null && narrate) launch {
@@ -494,59 +457,34 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                     } else {
                         transcriptLive = true; transcript = ""
                         val tstt = System.currentTimeMillis()
-                        suspend fun cloud(): Pair<String, String>? {
-                            status = tr("Transcribing on this phone…", "इसी फ़ोन पर लिख रहे हैं…")
-                            val t = withContext(Dispatchers.IO) { ArogyaCloud.transcribe(context, pcm, ArogyaLang.metaLanguages(choice)) }?.takeIf { it.isNotBlank() } ?: return null
-                            return t to "Online voice (retired)"
-                        }
-                        suspend fun phone(): Pair<String, String>? {
-                            status = tr("Transcribing on this phone…", "इसी फ़ोन पर लिख रहे हैं…")
-                            val recognizer = AndroWhisperRecognizer(context.applicationContext)
-                            try {
-                                if (!withContext(Dispatchers.IO) { recognizer.ensureInitialized() }) return null
+                        // This is a complete prerecorded or synthesized note, not live microphone input.
+                        // One full offline decode avoids N repeated Whisper previews plus the final decode.
+                        status = tr("Transcribing on this phone…", "इसी फ़ोन पर लिख रहे हैं…")
+                        val recognizer = AndroWhisperRecognizer(context.applicationContext)
+                        val heard = try {
+                            val initStart = android.os.SystemClock.elapsedRealtime()
+                            val initialized = withContext(Dispatchers.IO) { recognizer.ensureInitialized() }
+                            Log.i("ArogyaDemo", "PERF_DEMO_WHISPER_INIT ms=${android.os.SystemClock.elapsedRealtime() - initStart} ok=$initialized")
+                            if (!initialized) null else {
                                 val lang = ArogyaLang.whisperLang(choice)
-                                val session = recognizer.newSession(language = lang, maxSeconds = 60, streaming = true)
-                                var i = 0
-                                while (i < pcm.size) {
-                                    session.append(pcm.copyOfRange(i, minOf(i + 3200, pcm.size))); i += 3200
-                                    // While the note is playing, feed it at speaking pace so the words appear as they are heard.
-                                    if (player?.isActive == true) delay(200)
-                                    if (i % 32000 == 0 || i >= pcm.size) { transcript = session.partial(); delay(60) }
+                                val decodeStart = android.os.SystemClock.elapsedRealtime()
+                                val result = withContext(Dispatchers.Default) {
+                                    val session = recognizer.newSession(language = lang, maxSeconds = 60, streaming = false)
+                                    session.append(pcm)
+                                    session.finishWithLanguage(lang)
                                 }
-                                val t = withContext(Dispatchers.Default) { session.finishWithLanguage(lang) }.takeIf { it.isNotBlank() } ?: return null
-                                return t to "Whisper (on this phone, offline)"
-                            } finally { withContext(NonCancellable + Dispatchers.IO) { recognizer.release() } }
-                        }
-                        val cloudFirstNow = ArogyaCloud.cloudFirst(context)
-                        val early = prep?.heard?.takeIf { !cloudFirstNow }
-                        if (early != null) {
-                            status = ""
-                            // Her words appear in time with her voice: the share of words shown follows the share of audio played.
-                            val shown = if (sampleVoice.isNotBlank() && ArogyaDemoVoiceNote.misheard(script, early.first)) script else early.first
-                            val words = shown.split(Regex("\\s+")).filter { it.isNotBlank() }
-                            val durMs = (pcm.size * 1000L / ArogyaWav.TARGET_RATE).coerceAtLeast(1L)
-                            val t0 = System.currentTimeMillis()
-                            while (player?.isActive == true) {
-                                val k = ((System.currentTimeMillis() - t0) * words.size / durMs).toInt().coerceIn(0, words.size)
-                                transcript = words.take(k).joinToString(" ")
-                                delay(120)
+                                Log.i("ArogyaDemo", "PERF_DEMO_WHISPER_SINGLE ms=${android.os.SystemClock.elapsedRealtime() - decodeStart} samples=${pcm.size} chars=${result.length}")
+                                result.takeIf { it.isNotBlank() }?.let { it to "Whisper (on this phone, offline)" }
                             }
-                        }
-                        val heardCloud = if (cloudFirstNow && early == null) cloud() else null
-                        // Cloud first but there is no online voice: the label says so (never a silent switch).
-                        val heard = early ?: heardCloud ?: phone()?.let { ph ->
-                            if (!cloudFirstNow) ph else {
-                                val why = "online voice is not available"
-                                ph.first to "Online voice • not used: $why · ${ph.second}"
-                            } }
-                        val sttMs = if (early != null) (prep?.sttMs ?: 0L) else System.currentTimeMillis() - tstt
+                        } finally { withContext(NonCancellable + Dispatchers.IO) { recognizer.release() } }
+                        val sttMs = System.currentTimeMillis() - tstt
                         if (heard == null) {
                             transcript = ArogyaDemoScript.note(wf, demoHindi)
                             transcriptEngine = tr("typed note (voice failed)", "लिखा नोट (आवाज़ नहीं चली)")
                             transcriptLive = false
                         } else {
                             transcript = heard.first
-                            transcriptEngine = heard.second + (if (early != null) tr(" · run before this screen", " · पिछली स्क्रीन पर चला") else "") + (if (sampleVoice.isNotBlank()) tr(" · sample computer voice ($sampleVoice)", " · नमूना कंप्यूटर आवाज़") else "")
+                            transcriptEngine = heard.second + (if (sampleVoice.isNotBlank()) tr(" · sample computer voice ($sampleVoice)", " · नमूना कंप्यूटर आवाज़") else "")
                             noteFlow = (if (demoHindi) "हिंदी में बोला" else tr("Spoken in English", "अंग्रेज़ी में बोला")) +
                                 tr(" → written by speech-to-text on this phone → AI fills the form", " → फ़ोन पर बोल→लिख ने लिखा → AI फ़ॉर्म भरता है")
                             // A computer voice can be misheard: the screen then shows and uses her written note, and says so.
@@ -1105,11 +1043,7 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                         color = MaterialTheme.colorScheme.error)
                 }
                 if (busy) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
-                    // 24 Nov 2026 (gap U1): the wait is visible, and Next unlocks when the step is done (it used to cancel it).
-                    val busySecs by produceState(0, busy) { val t0 = System.currentTimeMillis(); while (true) { value = ((System.currentTimeMillis() - t0) / 1000).toInt(); delay(1000) } }
-                    Text(tr("Working… $busySecs s · Next unlocks when this step is done", "काम चल रहा है… $busySecs से. · यह चरण पूरा होने पर Next खुलेगा"),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DemoBusyStatus(tr = { en, hi -> tr(en, hi) })
                 }
                 if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 // The presenter's action button for this screen (Ask SOP has its own question box and Ask button below).
@@ -1470,6 +1404,22 @@ fun ArogyaDemoTour(ai: ArogyaVisitAi?, queue: ArogyaVisitQueue, visits: List<Aro
                 onAskGuide = { _, _ -> libraryOpen = false; scenes.indexOfFirst { it.id == "sops" }.takeIf { it >= 0 }?.let { go(it) } }, onClose = { libraryOpen = false })
         }
     }
+}
+
+@Composable
+private fun DemoBusyStatus(tr: (String, String) -> String) {
+    // Retain the genuine indeterminate progress animation. Only this small
+    // restart scope reads the one-second timer, rather than the full demo scene.
+    LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+    val busySecs by produceState(0) {
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        while (true) {
+            value = ((android.os.SystemClock.elapsedRealtime() - t0) / 1000).toInt()
+            delay(1000)
+        }
+    }
+    Text(tr("Working… $busySecs s · Next unlocks when this step is done", "काम चल रहा है… $busySecs से. · यह चरण पूरा होने पर Next खुलेगा"),
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

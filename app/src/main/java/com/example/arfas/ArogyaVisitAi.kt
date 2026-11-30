@@ -141,10 +141,30 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * serialises the phone model. A feature that may use the cloud does not wait for it when its request goes to cloud Gemini
      * first (hybrid build, Cloud first, internet); otherwise it waits as before. Patient-photo features keep the lock always.
      */
-    private suspend fun <T> aiLock(block: suspend () -> T): T = withContext(Dispatchers.Default) { if (cloudFirstOnline()) block() else mutex.withLock { block() } }
+    private suspend fun <T> aiLock(feature: String, block: suspend () -> T): T = withContext(Dispatchers.Default) {
+        if (cloudFirstOnline()) {
+            Log.i("SopAudit", "PERF_LOCK_BYPASS feature=$feature cloudFirst=true")
+            block()
+        } else timedVisitLock(feature) { block() }
+    }
     /** 30 Nov 2026 (phone test: the "Working…" timer froze for 30-45 s): AI work (photo decoding, OCR, search, Gemini) runs
      *  off the main thread in every feature, so the screen keeps moving. Same lock as before. */
-    private suspend inline fun <T> lockedOffMain(crossinline block: suspend () -> T): T = withContext(Dispatchers.Default) { mutex.withLock { block() } }
+    private suspend fun <T> lockedOffMain(feature: String, block: suspend () -> T): T =
+        withContext(Dispatchers.Default) { timedVisitLock(feature, block) }
+
+    // Preserve the existing serialization and shared request state. Measure it before
+    // narrowing the lock, so we do not introduce simultaneous Nano or state races.
+    private suspend fun <T> timedVisitLock(feature: String, block: suspend () -> T): T {
+        val queued = android.os.SystemClock.elapsedRealtime()
+        Log.i("SopAudit", "PERF_LOCK_WAIT feature=$feature")
+        return mutex.withLock {
+            val acquired = android.os.SystemClock.elapsedRealtime()
+            Log.i("SopAudit", "PERF_LOCK_ACQUIRED feature=$feature waitMs=${acquired - queued}")
+            try { block() } finally {
+                Log.i("SopAudit", "PERF_LOCK_RELEASE feature=$feature holdMs=${android.os.SystemClock.elapsedRealtime() - acquired}")
+            }
+        }
+    }
 
     /**
      * Every ArogyaDoot AI action goes through here. Cloud first: cloud model, then the phone if there is no signal,
@@ -174,7 +194,10 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         // BuildHybridAI 2026: Firebase AI Logic hybrid inference replaces Gemma 3n and Groq (same prompts, same checks).
         if (ArogyaFlags.googleHybrid) {
             val online = appContext?.let { MetaOnline.hasInternet(it) } == true
-            val steps = ArogyaHybridPolicy.steps(cloud, c?.cloudFirst == true, online, prompt != cloudPrompt, ArogyaFirebaseHybrid.nanoUsable())
+            val preferCloud = cloud && c?.cloudFirst == true && online
+            val nanoAvailable = if (preferCloud) true else ArogyaFirebaseHybrid.nanoUsable()
+            if (preferCloud) Log.i(TAG, "PERF_NANO_DEFERRED feature=$feature")
+            val steps = ArogyaHybridPolicy.steps(cloud, c?.cloudFirst == true, online, prompt != cloudPrompt, nanoAvailable)
             Log.i(TAG, "AROGYA_ROUTE_DECISION engine=gemini feature=$feature online=$online steps=$steps")
             // 29 Nov 2026: every step has a time box and the whole feature at most FEATURE_TOTAL_MS (see hybridGenerate).
             val (format, endLabel) = outputShape(feature)
@@ -332,7 +355,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         SopLive.work = null
         sopPartial = null
         return withTimeoutOrNull(SopOnDeviceRag.OUTER_DEADLINE_MS + SOP_PREPARE_MS) {
-            lockedOffMain {
+            lockedOffMain("ask_sop") {
                 if (!ArogyaFlags.googleHybrid) runCatching { ensureLocalModel() }   // hybrid: no Gemma to load
                 SopProgress.stage = 0
                 val endAt = android.os.SystemClock.elapsedRealtime() + SopOnDeviceRag.OUTER_DEADLINE_MS
@@ -406,7 +429,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         // 29 Nov 2026 (phone test: "Explain in Hindi" took 3 minutes with Cloud chosen): the button waited for the lock
         // while another AI step (the automatic "Danger signs" section) was still running. In the hybrid build with Cloud
         // first and internet, the translation goes to cloud Gemini at once; the lock only serialises the phone model.
-        return aiLock { sopTranslateNow(text, toHindi) }
+        return aiLock("sop_translate") { sopTranslateNow(text, toHindi) }
     }
 
     private suspend fun sopTranslateNow(text: String, toHindi: Boolean): Pair<String?, String> {
@@ -430,7 +453,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * or re-ranking, and the answer itself is not touched. Returns the cited lines ("" when the passages do not cover it,
      * null when no model replied) and who wrote them.
      */
-    suspend fun sopSection(results: SopNavResults, kind: String): Pair<String?, String> = aiLock {
+    suspend fun sopSection(results: SopNavResults, kind: String): Pair<String?, String> = aiLock("sop_section") {
         val passages = sopPromptPassages(results)
         if (passages.isEmpty()) return@aiLock null to ""
         // Replies worded exactly as in the answer prompt ("3 days (her answer to: ...)") so both see the same conversation.
@@ -452,7 +475,9 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     private suspend fun sopNavigateLocked(plan: SopNavPlan, turns: List<SopClarificationTurn> = emptyList(),
                                           reviewedAttachmentText: String = "",
                                           endAt: Long = android.os.SystemClock.elapsedRealtime() + SopOnDeviceRag.OUTER_DEADLINE_MS): SopNavResults {
+        val kbStart = android.os.SystemClock.elapsedRealtime()
         check(features.ensureKnowledgeReady()) { "Install the official ASHA knowledge base first." }
+        Log.i("SopAudit", "PERF_KB_READY ms=${android.os.SystemClock.elapsedRealtime() - kbStart}")
         check(features.isGenericKnowledgeSelected() || features.setKnowledgeEnabled(true) && features.isGenericKnowledgeSelected()) {
             "Select the indexed ASHA guide knowledge pack in Setup before searching."
         }
@@ -510,7 +535,14 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         }
         suspend fun sopGemini(prompt: String, tokens: Int): String? {
             val cloudCopy = if (sopOnline && sopCloudAllowed) sopCloudCopy(prompt) else prompt
-            for (step in ArogyaHybridPolicy.steps(sopCloudAllowed, sopCloudFirst, sopOnline, promptsDiffer = cloudCopy != prompt, nanoAvailable = ArogyaFirebaseHybrid.nanoUsable())) {
+            val preferCloud = sopCloudAllowed && sopCloudFirst && sopOnline
+            val nanoAvailable = if (preferCloud) true else ArogyaFirebaseHybrid.nanoUsable()
+            if (preferCloud) Log.i("SopAudit", "PERF_NANO_DEFERRED feature=ask_sop")
+            for (step in ArogyaHybridPolicy.steps(sopCloudAllowed, sopCloudFirst, sopOnline, promptsDiffer = cloudCopy != prompt, nanoAvailable = nanoAvailable)) {
+                if (step.mode == ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE && !ArogyaFirebaseHybrid.nanoUsable()) {
+                    Log.i("SopAudit", "PERF_NANO_FALLBACK_UNAVAILABLE status=${ArogyaFirebaseHybrid.lastNanoStatus}")
+                    continue
+                }
                 val sent = if (step.cloudPrompt) cloudCopy else prompt
                 // Gemini Nano takes at most 4000 tokens per request (prompt + answer). The phone gets what fits after the
                 // prompt; a prompt sized for the cloud that leaves no room is not sent to the phone at all.
@@ -559,7 +591,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
                     if (Log.isLoggable("SopAudit", Log.DEBUG)) Log.d("SopAudit", event)
                 } else Log.i("SopAudit", event)
             },
-            contextLimit = { if (hybrid) ArogyaHybridPolicy.sopContextTokens(sopCloudFirst, sopOnline, sopCloudAllowed) else
+            contextLimit = { if (hybrid) ArogyaHybridPolicy.sopContextTokens(sopCloudFirst, sopOnline && !ArogyaFirebaseHybrid.cloudQuotaPaused(), sopCloudAllowed) else
                 // 21 Nov 2026 (project owner): the selected-KB window where the device supports it (8192 when the engine opened the
                 // larger KV cache on GPU), else the model default (4096); never more than the KV size the engine has reported.
                 model?.usableContextTokens?.takeIf { it > 0 } ?: model?.resolvedModelContextTokens?.takeIf { it > 0 } ?: ArogyaBudget.PHONE_CONTEXT
@@ -569,7 +601,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
             // 29 Nov 2026: 2-3 problems answered one problem at a time (each within Gemini Nano's 4000-token request), at the
             // same time when the answers go to cloud Gemini. Off by default (fewer correct answers in the 50-question test).
             perProblem = { hybrid && ArogyaFlags.sopPerProblem },
-            parallel = { hybrid && sopCloudFirst && sopOnline && sopCloudAllowed },
+            parallel = { hybrid && sopCloudFirst && sopOnline && sopCloudAllowed && !ArogyaFirebaseHybrid.cloudQuotaPaused() },
             answeredBy = { answeredBy },
             onWork = { w ->
                 SopLive.work = w
@@ -636,7 +668,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
 
     // ── Attachments for a guide question (ArogyaDoot's pending-attachment path, unchanged) ──
     /** Reads a photo or PDF on the phone and holds it for the next question. Returns its name, or null if unreadable. */
-    suspend fun attach(uri: android.net.Uri): String? = lockedOffMain {
+    suspend fun attach(uri: android.net.Uri): String? = lockedOffMain("attachment") {
         val mgr = attachments ?: return@lockedOffMain null
         val staged = mgr.stageUri(uri) ?: return@lockedOffMain null
         // Guide questions run with the knowledge base on, and that path never hands pixels to the
@@ -681,7 +713,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         }
         val result = if (request.task == ArogyaAiTask.EXPLAIN && ArogyaFlags.sopSourceNavigator && request.sourceNavigatorRequest && !request.onlineCheck) {
             sopNavigateAsResult(request) // Own deadline includes acquisition of the shared mutex.
-        } else lockedOffMain {
+        } else lockedOffMain("run_request") {
             when (request.task) {
                 ArogyaAiTask.EXPLAIN -> askArogyaDoot(request)
                 else -> organiseNotes(request)
@@ -858,7 +890,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * model ceiling. The caller replaces the answer in place; sources come from the same
      * evidence, so the source line stays the same.
      */
-    suspend fun moreDetail(question: String, visit: ArogyaVisit, onProgress: ((ArogyaProgress) -> Unit)? = null): ArogyaAiResult = lockedOffMain {
+    suspend fun moreDetail(question: String, visit: ArogyaVisit, onProgress: ((ArogyaProgress) -> Unit)? = null): ArogyaAiResult = lockedOffMain("more_detail") {
         val t0 = System.currentTimeMillis()
         val asked = question.trim()
         check(asked.isNotEmpty()) { "Ask a question first." }
@@ -1158,7 +1190,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     suspend fun familyExplain(answer: String, quote: String, hindi: Boolean): String = familyExplainDetailed(answer, quote, hindi).first
 
     /** Same, plus the engine label + time for the A5 result chip. Part B8: streams the draft via [onProgress]. */
-    suspend fun familyExplainDetailed(answer: String, quote: String, hindi: Boolean, onProgress: ((ArogyaProgress) -> Unit)? = null): Triple<String, String, Long> = aiLock {
+    suspend fun familyExplainDetailed(answer: String, quote: String, hindi: Boolean, onProgress: ((ArogyaProgress) -> Unit)? = null): Triple<String, String, Long> = aiLock("family_explain") {
         val t = System.currentTimeMillis()
         val buf = StringBuilder()
         // 9 Nov 2026: a copied-guide-lines answer (the model could not write one) is read as plain guide text.
@@ -1193,7 +1225,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * afterwards, so names and phones never leave the device). Returns the message, the
      * engine label, and a note: "" when polished, else why the template is shown instead.
      */
-    suspend fun polishAnmMessage(template: String, visit: ArogyaVisit?, hindi: Boolean, extraTokens: List<String> = emptyList(), onProgress: ((ArogyaProgress) -> Unit)? = null): Triple<String, String, String> = lockedOffMain {
+    suspend fun polishAnmMessage(template: String, visit: ArogyaVisit?, hindi: Boolean, extraTokens: List<String> = emptyList(), onProgress: ((ArogyaProgress) -> Unit)? = null): Triple<String, String, String> = lockedOffMain("anm_message") {
         val t = System.currentTimeMillis()
         val v = visit ?: ArogyaVisit()
         val values = listOf(v.name, v.village, v.birthDate) + extraTokens
@@ -1223,7 +1255,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     suspend fun refresher(count: Int = 3): List<ArogyaQuizItem> = refresherDetailed(count).first
 
     /** Same, plus the engine label + time for the A5 result chip. Passages in [excludeIds] are skipped so repeats stop. */
-    suspend fun refresherDetailed(count: Int = 3, excludeIds: Set<String> = emptySet()): Triple<List<ArogyaQuizItem>, String, Long> = aiLock {
+    suspend fun refresherDetailed(count: Int = 3, excludeIds: Set<String> = emptySet()): Triple<List<ArogyaQuizItem>, String, Long> = aiLock("daily_practice") {
         val t = System.currentTimeMillis()
         val pool = ArogyaSources.all.values.filter { it.excerpt.length > 120 }
         val pickIds = ArogyaPractice.pickFresh(pool.map { it.id }, excludeIds, count + 2).toSet()
@@ -1250,7 +1282,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     suspend fun readCard(uri: android.net.Uri): ArogyaCardReading = readCardDetailed(uri).first
 
     /** Same, plus the engine label that read the fields (for the demo's honest "AI at work" panel). */
-    suspend fun readCardDetailed(uri: android.net.Uri): Pair<ArogyaCardReading, String> = lockedOffMain {
+    suspend fun readCardDetailed(uri: android.net.Uri): Pair<ArogyaCardReading, String> = lockedOffMain("card_read") {
         val t = System.currentTimeMillis()
         val mgr = attachments ?: error("Card reading is not available.")
         mgr.clearPending()
@@ -1379,7 +1411,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * for cards; kept for the medicine path and API compatibility.
      */
     /** The last card photo read again by Gemma on the phone (card photos never go online). Null when unavailable. */
-    suspend fun readCardOnPhone(): Pair<ArogyaCardReading, String>? = lockedOffMain {
+    suspend fun readCardOnPhone(): Pair<ArogyaCardReading, String>? = lockedOffMain("card_phone") {
         val (bmp, _) = lastCardPhoto ?: return@lockedOffMain null
         val v = ArogyaLocalVision.readPhoto(runtime.localModelManager, bmp, ArogyaPhotoText.Kind.CARD)?.let { ArogyaPhotoText.cardText(it) }?.takeIf { it.length >= 15 } ?: return@lockedOffMain null
         val (o, by) = if (ArogyaFlags.googleHybrid) cardOnPhone(v, ArogyaBudget.langOf(v)) {}
@@ -1389,7 +1421,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         if (o.isNullOrEmpty()) null else ArogyaCardReading(v, o) to (ArogyaLocalVision.LABEL + " · " + by)
     }
 
-    suspend fun readCardOnline(): Pair<ArogyaCardReading, String>? = lockedOffMain {
+    suspend fun readCardOnline(): Pair<ArogyaCardReading, String>? = lockedOffMain("card_online") {
         val ctx = appContext ?: return@lockedOffMain null
         val (bmp, ls) = lastCardPhoto ?: return@lockedOffMain null
         val v = ArogyaPhotoVision.transcribe(ctx, bmp, ls, ArogyaPhotoText.Kind.CARD)?.let { ArogyaPhotoText.cardText(it) }?.takeIf { it.length >= 15 } ?: return@lockedOffMain null
@@ -1410,7 +1442,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * are masked before the model sees the text; every kept value is grounded in it.
      * Returns the field map, the engine label and the time.
      */
-    suspend fun extractPersonFields(ocr: String): Triple<Map<String, String>, String, Long> = lockedOffMain {
+    suspend fun extractPersonFields(ocr: String): Triple<Map<String, String>, String, Long> = lockedOffMain("person_extract") {
         val t = System.currentTimeMillis()
         // The record's own Aadhaar is kept (stored encrypted, shown masked). This stays on the phone: never a cloud prompt.
         val clean = ocr
@@ -1452,7 +1484,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * Part B6: a register page with several people → one field map per block, each
      * grounded in its own block. Phone-only (identifiers); at most 10 blocks.
      */
-    suspend fun extractPersonList(ocr: String): Triple<List<Map<String, String>>, String, Long> = lockedOffMain {
+    suspend fun extractPersonList(ocr: String): Triple<List<Map<String, String>>, String, Long> = lockedOffMain("person_list") {
         val t = System.currentTimeMillis()
         val clean = ocr
         check(clean.trim().length >= 4) { "No readable text was found. Take a closer photo in good light." }
@@ -1480,7 +1512,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
         Triple(out, by, System.currentTimeMillis() - t)
     }
 
-    suspend fun scanMedicine(ocr: String): Triple<MedScan, String, Long> = aiLock {
+    suspend fun scanMedicine(ocr: String): Triple<MedScan, String, Long> = aiLock("medicine_scan") {
         val t = System.currentTimeMillis()
         check(ocr.trim().length >= 4) { "No readable text was found. Take a closer photo in good light." }
         var scan = ArogyaMedScan.parse(ocr)
@@ -1521,7 +1553,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * Deterministic parse first; route() (phone or cloud per the Home switch) only fills
      * in when the rules find nothing. Every kept line's item and number are in the transcript.
      */
-    suspend fun voiceStock(transcript: String, catalog: List<String>): Triple<List<VoiceStockLine>, String, Long> = aiLock {
+    suspend fun voiceStock(transcript: String, catalog: List<String>): Triple<List<VoiceStockLine>, String, Long> = aiLock("voice_stock") {
         val t = System.currentTimeMillis()
         check(transcript.trim().length >= 4) { "Speak the stock change first." }
         // 30 Nov 2026: speech-to-text writes small counts as words ("five packets"); read them as digits (rules and model).
@@ -1571,7 +1603,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * the phone's own model. Every field is checked against the notes; temperature and weight are
      * also read by fixed rules. The result is only a proposal for the ASHA to tick.
      */
-    suspend fun extractFields(visit: ArogyaVisit): ArogyaExtraction = aiLock {
+    suspend fun extractFields(visit: ArogyaVisit): ArogyaExtraction = aiLock("extract_fields") {
         val notes = visit.notes.trim()
         check(notes.isNotBlank()) { "Speak or type your visit observations first." }
         check(notes.length <= 6000) { "These notes are too long for one review. Shorten them first." }
@@ -1591,7 +1623,7 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * Cloud first tries the cloud model (identifiers removed) and falls back to the phone; Local first uses the
      * phone model and asks the cloud only if the phone model is unavailable or fills nothing.
      */
-    suspend fun fillForm(b: Beneficiary, spec: FormSpec, column: Int, note: String): Pair<Map<String, FilledValue>, ArogyaExtraction> = aiLock {
+    suspend fun fillForm(b: Beneficiary, spec: FormSpec, column: Int, note: String): Pair<Map<String, FilledValue>, ArogyaExtraction> = aiLock("fill_form") {
         val choice = runCatching { withContext(Dispatchers.IO) { cloudChoice?.invoke() } }.getOrNull()
         val endpoint = choice?.endpoint; val key = choice?.key.orEmpty(); val cloudFirst = choice?.cloudFirst == true
         val text = note.trim()

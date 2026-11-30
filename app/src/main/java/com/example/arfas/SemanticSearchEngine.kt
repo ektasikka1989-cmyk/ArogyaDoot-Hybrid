@@ -474,6 +474,11 @@ private class E5Tokenizer(private val tokenizerFile: File) {
     )
 
     private val piecesByFirstChar = HashMap<Char, MutableList<Piece>>()
+    // Immutable secondary index, built after the vocabulary is loaded. Candidate order
+    // within each prefix is unchanged; one-character pieces reach a different endpoint.
+    private val piecesBySecondChar by lazy {
+        piecesByFirstChar.mapValues { (_, pieces) -> pieces.groupBy { it.text.getOrNull(1) } }
+    }
     private val directSpecialIds = HashMap<String, Int>()
 
     val vocabSize: Int
@@ -678,17 +683,18 @@ private class E5Tokenizer(private val tokenizerFile: File) {
         val chars = text.toCharArray()
         val n = chars.size
 
-        data class State(
-            val score: Float,
-            val ids: List<Int>
-        )
-
+        data class State(val score: Float, val previous: Int, val id: Int)
         val best = arrayOfNulls<State>(n + 1)
-        best[0] = State(0f, emptyList())
+        best[0] = State(0f, -1, -1)
 
         for (start in 0 until n) {
             val state = best[start] ?: continue
-            val candidates = piecesByFirstChar[chars[start]]
+            val bucket = piecesBySecondChar[chars[start]]
+            val candidates = bucket?.let {
+                val single = it[null].orEmpty()
+                val multi = if (start + 1 < n) it[chars[start + 1]].orEmpty() else emptyList()
+                single + multi
+            }
 
             var matched = false
 
@@ -714,7 +720,7 @@ private class E5Tokenizer(private val tokenizerFile: File) {
                     if (old == null || newScore > old.score) {
                         best[end] = State(
                             newScore,
-                            state.ids + piece.id
+                            start, piece.id
                         )
                     }
                 }
@@ -730,13 +736,22 @@ private class E5Tokenizer(private val tokenizerFile: File) {
                 if (old == null || newScore > old.score) {
                     best[end] = State(
                         newScore,
-                        state.ids + unk
+                        start, unk
                     )
                 }
             }
         }
 
-        return best[n]?.ids ?: listOf(directSpecialIds["<unk>"] ?: 3)
+        if (best[n] == null) return listOf(directSpecialIds["<unk>"] ?: 3)
+        val ids = ArrayList<Int>()
+        var pos = n
+        while (pos > 0) {
+            val state = best[pos] ?: error("Unigram path incomplete")
+            ids.add(state.id)
+            pos = state.previous
+        }
+        ids.reverse()
+        return ids
     }
 
     private fun unescapeJsonString(value: String): String {

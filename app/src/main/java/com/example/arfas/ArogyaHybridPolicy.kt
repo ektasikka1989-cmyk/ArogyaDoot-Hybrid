@@ -7,9 +7,8 @@ package com.example.arfas
  *  - a request whose cloud copy is scrubbed of patient details (prompt != cloudPrompt) -> the phone gets the full text
  *    (ONLY_ON_DEVICE) and the cloud only the scrubbed text (ONLY_IN_CLOUD), in the Settings order; never PREFER_*, which
  *    could send the unscrubbed text to the cloud when Gemini Nano is missing;
- *  - any other request -> PREFER_ON_DEVICE (Local first) or PREFER_IN_CLOUD (Cloud first): the SDK switches by itself
- *    (Nano missing, request over 4000 tokens, no internet). One more step on the other side runs only when the first
- *    reply failed or did not pass the feature's own check, and only when there is internet.
+ *  - any other request -> explicit ONLY_ON_DEVICE or ONLY_IN_CLOUD steps in the selected order.
+ *    Application-owned fallback avoids duplicate SDK requests and honors the free Cloud quota pause.
  */
 object ArogyaHybridPolicy {
     enum class Mode { PREFER_ON_DEVICE, PREFER_IN_CLOUD, ONLY_ON_DEVICE, ONLY_IN_CLOUD }
@@ -21,15 +20,16 @@ object ArogyaHybridPolicy {
      * free per-minute quota twice). With no Nano and internet, the request goes to the cloud once.
      */
     fun steps(cloudAllowed: Boolean, cloudFirst: Boolean, online: Boolean, promptsDiffer: Boolean, nanoAvailable: Boolean = true): List<Step> = when {
-        !cloudAllowed -> listOf(Step(Mode.ONLY_ON_DEVICE, false))
+        !cloudAllowed || !online -> listOf(Step(Mode.ONLY_ON_DEVICE, false))
         !nanoAvailable && online -> listOf(Step(Mode.ONLY_IN_CLOUD, promptsDiffer))
         promptsDiffer -> when {
             cloudFirst && online -> listOf(Step(Mode.ONLY_IN_CLOUD, true), Step(Mode.ONLY_ON_DEVICE, false))
             online -> listOf(Step(Mode.ONLY_ON_DEVICE, false), Step(Mode.ONLY_IN_CLOUD, true))
             else -> listOf(Step(Mode.ONLY_ON_DEVICE, false))
         }
-        cloudFirst -> listOf(Step(Mode.PREFER_IN_CLOUD, false)) + if (online) listOf(Step(Mode.ONLY_ON_DEVICE, false)) else emptyList()
-        else -> listOf(Step(Mode.PREFER_ON_DEVICE, false)) + if (online) listOf(Step(Mode.ONLY_IN_CLOUD, false)) else emptyList()
+        // The application already owns fallback, so Cloud first uses a direct cloud request.
+        cloudFirst -> listOf(Step(Mode.ONLY_IN_CLOUD, false), Step(Mode.ONLY_ON_DEVICE, false))
+        else -> listOf(Step(Mode.ONLY_ON_DEVICE, false), Step(Mode.ONLY_IN_CLOUD, false))
     }
 
     /** Output ceiling for Ask SOP's context clamp: the cloud keeps the app's budgets, the phone model its request limit. */

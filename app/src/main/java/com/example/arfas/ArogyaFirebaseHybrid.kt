@@ -26,7 +26,9 @@ import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.example.arfas.ArogyaHybridPolicy.Mode
 
 /**
@@ -39,7 +41,7 @@ import com.example.arfas.ArogyaHybridPolicy.Mode
  * foreground only, AICore per-app quota (BUSY -> retry with back-off). App Check is required; this build installs the
  * debug provider (debug tokens are accepted by the competition rules).
  */
-@OptIn(PublicPreviewAPI::class)
+@OptIn(PublicPreviewAPI::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object ArogyaFirebaseHybrid {
     private const val TAG = "ArogyaGemini"
     const val NANO_REQUEST_TOKENS = ArogyaFirebaseHybridLimits.NANO_REQUEST_TOKENS
@@ -60,6 +62,62 @@ object ArogyaFirebaseHybrid {
     @Volatile var nanoPreview: Boolean = true; private set
     @Volatile var lastError: String = ""; private set
     private val models = HashMap<String, GenerativeModel>()
+    // Direct cloud calls need no AICore extension. Local inference is serialized independently.
+    private val localInferenceMutex = Mutex()
+    private val directCloudModels = HashMap<Int, GenerativeModel>()
+    private val quotaState = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val cloudQuotaPause: kotlinx.coroutines.flow.StateFlow<Long> = quotaState
+    private var quotaPrefs: android.content.SharedPreferences? = null
+    private val quotaLock = Any()
+
+    // Free-tier project: quota errors do not identify the exhausted metric reliably.
+    // Pause until the next Pacific midnight (explicit per-minute limits: 60 seconds), or user retry.
+    private fun nextQuotaReset(): Long = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("America/Los_Angeles")).apply {
+        add(java.util.Calendar.DAY_OF_YEAR, 1)
+        set(java.util.Calendar.HOUR_OF_DAY, 0)
+        set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private fun restoreQuota(context: Context) = synchronized(quotaLock) {
+        quotaPrefs = context.getSharedPreferences("arogya_cloud_quota", Context.MODE_PRIVATE)
+        quotaState.value = quotaPrefs?.getLong("pause_until", 0L)?.takeIf { it > System.currentTimeMillis() } ?: 0L
+    }
+    fun retryCloud(): Unit = synchronized(quotaLock) {
+        quotaState.value = 0L
+        quotaPrefs?.edit()?.remove("pause_until")?.apply()
+    }
+    fun cloudQuotaPaused(): Boolean = synchronized(quotaLock) {
+        val until = quotaState.value
+        if (until > System.currentTimeMillis()) true else {
+            if (until != 0L) retryCloud()
+            false
+        }
+    }
+    private fun pauseCloudForQuota(error: Throwable): Unit = synchronized(quotaLock) {
+        if (!cloudQuotaPaused()) {
+            val detail = generateSequence<Throwable>(error) { it.cause }.take(8)
+                .joinToString(" ") { it.message.orEmpty() }.lowercase(java.util.Locale.ROOT)
+            val daily = listOf("perday", "per_day", "per day", "daily").any { it in detail }
+            val minute = listOf("perminute", "per_minute", "per minute").any { it in detail }
+            val until = if (minute && !daily) System.currentTimeMillis() + 60_000L else nextQuotaReset()
+            quotaState.value = until
+            quotaPrefs?.edit()?.putLong("pause_until", until)?.apply()
+        }
+    }
+
+    private fun directCloudModel(outputTokens: Int): GenerativeModel = synchronized(directCloudModels) {
+        directCloudModels.getOrPut(outputTokens) {
+            Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                modelName = cloudModel(),
+                generationConfig = generationConfig {
+                    this.maxOutputTokens = outputTokens.coerceAtLeast(64) + CLOUD_THINKING_HEADROOM
+                    thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+                }
+            )
+        }
+    }
 
     fun cloudModel(): String = BuildConfig.GEMINI_CLOUD_MODEL.ifBlank { "gemini-3.5-flash" }
     fun configured(): Boolean = BuildConfig.FIREBASE_APP_ID.isNotBlank() && BuildConfig.FIREBASE_API_KEY.isNotBlank() && BuildConfig.FIREBASE_PROJECT_ID.isNotBlank()
@@ -76,6 +134,7 @@ object ArogyaFirebaseHybrid {
                     .setProjectId(BuildConfig.FIREBASE_PROJECT_ID).build())
             }
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+            restoreQuota(context.applicationContext)
             ready = true
             Log.i(TAG, "GEMINI_INIT ok project=${BuildConfig.FIREBASE_PROJECT_ID} cloudModel=${cloudModel()}")
             true
@@ -124,22 +183,61 @@ object ArogyaFirebaseHybrid {
     suspend fun generate(prompt: String, mode: Mode, maxOutputTokens: Int, onPartial: ((String) -> Unit)? = null,
                          stop: (CharSequence) -> Boolean = { false }, cloudOutputTokens: Int = maxOutputTokens, fast: Boolean = false,
                          onSource: ((String) -> Unit)? = null): Reply =
-        withContext(Dispatchers.IO) { generateNow(prompt, mode, maxOutputTokens, onPartial, stop, cloudOutputTokens, fast, onSource) }
+        withContext(Dispatchers.IO) {
+            if (mode == Mode.ONLY_IN_CLOUD) {
+                // Match the original application's direct completion path, preserving the full output budget.
+                check(ready) { "Gemini not ready: $lastError" }
+                val start = android.os.SystemClock.elapsedRealtime()
+                if (cloudQuotaPaused()) {
+                    Log.i(TAG, "RECOVERY_CLOUD_QUOTA_PAUSED")
+                    throw IllegalStateException("Free Cloud AI quota reached; use Gemini Nano or manually retry Cloud")
+                }
+                Log.i(TAG, "RECOVERY_CLOUD_START inputChars=${prompt.length} outputBudget=$cloudOutputTokens")
+                try {
+                    val response = directCloudModel(cloudOutputTokens).generateContent(prompt)
+                    val answer = response.text.orEmpty()
+                    onSource?.invoke("In Cloud")
+                    if (answer.isNotEmpty()) onPartial?.invoke(answer)
+                    val ms = android.os.SystemClock.elapsedRealtime() - start
+                    Log.i(TAG, "RECOVERY_CLOUD_DONE ms=$ms chars=${answer.length}")
+                    Reply(answer, false, ms, "In Cloud")
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    lastError = e.javaClass.simpleName + ": " + e.message.orEmpty().take(160)
+                    if (generateSequence<Throwable>(e) { it.cause }.take(8).any { it.javaClass.simpleName == "QuotaExceededException" }) {
+                        pauseCloudForQuota(e)
+                        Log.i(TAG, "RECOVERY_CLOUD_QUOTA_REACHED")
+                    }
+                    Log.w(TAG, "RECOVERY_CLOUD_FAILED $lastError")
+                    throw e
+                }
+            } else localInferenceMutex.withLock {
+                generateNow(prompt, mode, maxOutputTokens, onPartial, stop, cloudOutputTokens, fast, onSource)
+            }
+        }
 
     private suspend fun generateNow(prompt: String, mode: Mode, maxOutputTokens: Int, onPartial: ((String) -> Unit)?,
                          stop: (CharSequence) -> Boolean, cloudOutputTokens: Int, fast: Boolean,
                          onSource: ((String) -> Unit)?): Reply {
         check(ready) { "Gemini not ready: $lastError" }
         val t = System.currentTimeMillis()
+        val perfStart = android.os.SystemClock.elapsedRealtime()
+        var firstTokenLogged = false
         var attempt = 0
         while (true) {
             val text = StringBuilder(); var source = ""; var stopped = false
             try {
-                model(mode, maxOutputTokens, cloudOutputTokens, fast).generateContentStream(prompt).takeWhile { !stopped }.collect { chunk ->
+                model(mode, maxOutputTokens, cloudOutputTokens, fast).generateContentStream(prompt).transformWhile { chunk -> emit(chunk); !stopped }.collect { chunk ->
                     val was = source
                     source = runCatching { chunk.inferenceSource.toString() }.getOrDefault(source)
                     if (source != was) onSource?.invoke(source)   // 29 Nov 2026: a reply cut by a time limit still knows which side wrote it
-                    chunk.text?.let { piece -> text.append(piece); onPartial?.invoke(piece); if (stop(text)) stopped = true }
+                    chunk.text?.let { piece ->
+                        if (!firstTokenLogged && piece.isNotEmpty()) {
+                            firstTokenLogged = true
+                            Log.i(TAG, "PERF_GEMINI_FIRST_TOKEN mode=$mode source=$source ms=${android.os.SystemClock.elapsedRealtime() - perfStart}")
+                        }
+                        text.append(piece); onPartial?.invoke(piece); if (stop(text)) stopped = true
+                    }
                 }
                 val onDevice = source.contains("DEVICE", ignoreCase = true)
                 val r = Reply(text.toString(), onDevice, System.currentTimeMillis() - t, source)
@@ -154,10 +252,10 @@ object ArogyaFirebaseHybrid {
                     return Reply(text.toString(), onDevice, System.currentTimeMillis() - t, source)
                 }
                 // AICore per-app quota: retry with back-off (documented ErrorCode.BUSY), at most twice.
-                if (msg.contains("BUSY", true) && attempt < 2 && text.isEmpty()) { attempt++; delay(1000L shl attempt); continue }
+                if (msg.contains("BUSY", true) && attempt < 2 && text.isEmpty()) { attempt++; Log.i(TAG, "PERF_GEMINI_RETRY mode=$mode reason=BUSY attempt=$attempt"); delay(1000L shl attempt); continue }
                 // 28 Nov 2026 phone log: the cloud answered "This model is currently experiencing high demand" (temporary):
                 // one more try after 3 s. A quota error is not retried (another request would only use more quota).
-                if (msg.contains("high demand", true) && attempt < 1 && text.isEmpty()) { attempt++; delay(3000L); continue }
+                if (msg.contains("high demand", true) && attempt < 1 && text.isEmpty()) { attempt++; Log.i(TAG, "PERF_GEMINI_RETRY mode=$mode reason=high_demand attempt=$attempt"); delay(3000L); continue }
                 lastError = msg
                 Log.w(TAG, "GEMINI_GENERATE failed mode=$mode $msg")
                 throw e
@@ -170,7 +268,10 @@ object ArogyaFirebaseHybrid {
      * Throws on failure like [generate].
      */
     suspend fun generateImage(prompt: String, bitmap: android.graphics.Bitmap, mode: Mode, maxOutputTokens: Int): Reply =
-        withContext(Dispatchers.IO) { generateImageNow(prompt, bitmap, mode, maxOutputTokens) }
+        withContext(Dispatchers.IO) {
+            if (mode == Mode.ONLY_IN_CLOUD) generateImageNow(prompt, bitmap, mode, maxOutputTokens)
+            else localInferenceMutex.withLock { generateImageNow(prompt, bitmap, mode, maxOutputTokens) }
+        }
 
     private suspend fun generateImageNow(prompt: String, bitmap: android.graphics.Bitmap, mode: Mode, maxOutputTokens: Int): Reply {
         check(ready) { "Gemini not ready: $lastError" }
@@ -222,10 +323,24 @@ object ArogyaFirebaseHybrid {
     fun nanoMayRun(): Boolean = !(lastNanoStatus == "UNAVAILABLE" || lastNanoStatus == "NOT_READY" || lastNanoStatus.startsWith("ERROR"))
 
     /** 30 Nov 2026: a negative remembered status is checked again (complete check) before a feature gives up on Nano. */
+    private val nanoRefreshMutex = Mutex()
+    private var lastNegativeRefreshAt = -15_000L
+
     suspend fun nanoUsable(): Boolean {
         if (!ready) return false
-        if (!nanoMayRun()) runCatching { pickNanoOption() }.onFailure { if (it is CancellationException) throw it }
-        return nanoMayRun()
+        if (nanoMayRun()) return true
+        return nanoRefreshMutex.withLock {
+            if (nanoMayRun()) return@withLock true
+            val now = android.os.SystemClock.elapsedRealtime()
+            // Avoid repeated preview/stable checks at every pipeline stage after a
+            // negative result. Setup's explicit checks still refresh status directly.
+            if (now - lastNegativeRefreshAt >= 15_000L) {
+                runCatching { pickNanoOption() }.onFailure { if (it is CancellationException) throw it }
+                lastNegativeRefreshAt = android.os.SystemClock.elapsedRealtime()
+                Log.i(TAG, "PERF_NANO_STATUS ms=${lastNegativeRefreshAt - now} status=$lastNanoStatus")
+            } else Log.i(TAG, "PERF_NANO_STATUS cachedNegative=true status=$lastNanoStatus")
+            nanoMayRun()
+        }
     }
 
     private suspend fun nanoStatusNow(): String {

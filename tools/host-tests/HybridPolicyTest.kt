@@ -17,9 +17,10 @@ fun main() {
     check("scrubbed request never uses PREFER modes", (scrubbed + p.steps(true, true, true, true)).none { it.mode == Mode.PREFER_ON_DEVICE || it.mode == Mode.PREFER_IN_CLOUD })
     check("scrubbed, cloud first, online: cloud then phone", p.steps(true, true, true, true).map { it.mode } == listOf(Mode.ONLY_IN_CLOUD, Mode.ONLY_ON_DEVICE))
     check("offline: phone only", p.steps(true, true, false, true).map { it.mode } == listOf(Mode.ONLY_ON_DEVICE) &&
-        p.steps(true, false, false, false).map { it.mode } == listOf(Mode.PREFER_ON_DEVICE))
-    check("local first: SDK hybrid, phone preferred", p.steps(true, false, true, false).first().mode == Mode.PREFER_ON_DEVICE)
-    check("cloud first: SDK hybrid, cloud preferred", p.steps(true, true, true, false).first().mode == Mode.PREFER_IN_CLOUD)
+        p.steps(true, false, false, false).map { it.mode } == listOf(Mode.ONLY_ON_DEVICE) &&
+        p.steps(true, true, false, false).map { it.mode } == listOf(Mode.ONLY_ON_DEVICE))
+    check("local first: explicit phone then cloud", p.steps(true, false, true, false).map { it.mode } == listOf(Mode.ONLY_ON_DEVICE, Mode.ONLY_IN_CLOUD))
+    check("cloud first: direct cloud then explicit phone fallback", p.steps(true, true, true, false).map { it.mode } == listOf(Mode.ONLY_IN_CLOUD, Mode.ONLY_ON_DEVICE))
     check("Ask SOP context: phone limit unless cloud first online", p.sopContextTokens(false, true, true) == 4000 && p.sopContextTokens(true, true, true) == ArogyaBudget.CLOUD_CONTEXT && p.sopContextTokens(true, true, false) == 4000)
     val dev = p.label(true, "gemini-3.5-flash"); val cloud = p.label(false, "gemini-3.5-flash"); val sop = p.label(true, "x", sop = true)
     check("labels: phone label read as offline Gemini Nano", ArogyaAiUsed.steps(dev).first().model == "Gemini Nano" && !ArogyaAiUsed.online(dev), "${ArogyaAiUsed.steps(dev)}")

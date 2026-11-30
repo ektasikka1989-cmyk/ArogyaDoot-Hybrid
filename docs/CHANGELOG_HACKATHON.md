@@ -25,3 +25,11 @@ The `v1.0-hybrid` APK (SHA-256 `7509fcad…fa611`) was built on 29 November from
 - English voice identified (Piper `en_US-lessac-medium`); its training-data licence, the GPL espeak-ng code compiled into the sherpa-onnx libraries and the government-document permissions are recorded as unresolved in the [notices](../THIRD_PARTY_NOTICES.md).
 - Release process: the APK is built from a clean worktree at the tagged commit, hashed twice and recorded with its signing certificate before anything is pushed.
 - Voice form (phone test): counts that speech-to-text writes as words ("four full meals", "three pads") now fill their rows; before, the fixed rules and the check on the AI's numbers read digits only, so these rows stayed empty even when Gemini Nano had them right (`SpelledCountTest`).
+
+## V4b final candidate (30 November 2026)
+
+- Reduced repeated tokenizer work with a prefix index and Viterbi backpointers; batched citation support and retained citation safeguards.
+- Removed speculative voice decoding and automatic startup AI self-tests; retained progress UI and retrieval prefetch.
+- Serialized local inference, separated explicit Cloud and device requests, and added persistent free-quota pause with retry UI.
+- Shortened MCP extraction instructions and stopped local streaming on completed structured output.
+- Release candidate uses the already tested debug APK without rebuilding. Public application source is transferred onto the cleaned public history; private development history is not merged. See test evidence for measured improvements and failures.
