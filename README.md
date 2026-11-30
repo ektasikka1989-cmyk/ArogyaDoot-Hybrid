@@ -1,4 +1,13 @@
 # ArogyaDoot Hybrid
+## Watch ArogyaDoot in Action
+
+[Watch the Official ArogyaDoot Hybrid AI Hackathon Demo](https://youtu.be/gTHtBxITIKg)
+
+This demonstration covers MCP card digitisation,
+voice-assisted visit documentation, Ask SOP with
+official citations, and hybrid AI using Gemini Nano
+and Firebase AI Logic.
+
 
 **Healthcare guidance should not disappear when internet connectivity does.**
 
