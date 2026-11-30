@@ -22,3 +22,7 @@ Original PDFs may require an initial download; indexed passages are local. This 
 ## Free-tier Cloud availability
 
 This submission uses free-tier Cloud AI. Quota exhaustion pauses Cloud requests and allows eligible on-device fallback. Use Retry Cloud after quota becomes available. Provision Nano before testing offline. Use synthetic data only. A compatible Nano device is needed for the full offline demo.
+
+## Additional workflow visuals
+
+For quick evaluation, see the extra workflow images in [docs/WORKFLOW_SHOWCASE.md](WORKFLOW_SHOWCASE.md). They show the dashboard, beneficiary search, visit form, voice-assisted entry and Ask SOP entry flow using real screens from the demonstration video.

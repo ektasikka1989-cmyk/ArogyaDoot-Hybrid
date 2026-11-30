@@ -20,7 +20,7 @@ The following images are frames from the edited demonstration film, with phone v
 | 01:45 | Ask SOP response screen |
 | 01:42 | Citation list |
 | 01:54 | Official training module PDF page |
-| 02:42–02:45 | Daily Practice questions and feedback |
+| 02:42â€“02:45 | Daily Practice questions and feedback |
 | 02:49 | Register montage |
 
 ## 1. Paper to structured records
@@ -56,3 +56,17 @@ Daily Practice connects learning to official guidance. The wider application als
 On-device Gemini Nano supports eligible offline inference and local patient photo processing. Firebase AI Logic provides connected Cloud Gemini inference for eligible tasks. Explicit routing respects the feature's privacy policy and availability; free-tier quota exhaustion can trigger local fallback when Nano is ready. This architecture is described in the final source and test evidence; the edited film is not proof of network isolation or quota persistence.
 
 [Install and evaluate](JUDGES_GUIDE.md) | [Measured evidence](TEST_RESULTS.md) | [Privacy](PRIVACY.md) | [Download v1.2](https://github.com/ektasikka1989-cmyk/ArogyaDoot-Hybrid/releases/tag/v1.2-hybrid)
+
+## Additional workflow images
+
+![Offline dashboard](images/demo/workflow-dashboard-offline.jpg)
+
+![Home actions](images/demo/workflow-home-actions.jpg)
+
+![People and household search](images/demo/workflow-people-search.jpg)
+
+![Visit form](images/demo/workflow-visit-form.jpg)
+
+![Voice-assisted form fill](images/demo/workflow-voice-fill.jpg)
+
+![Ask SOP entry](images/demo/workflow-ask-sop-entry.jpg)

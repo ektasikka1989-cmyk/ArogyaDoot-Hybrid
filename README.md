@@ -25,9 +25,9 @@ Frames from the 2:57 guided demonstration film, except the Ask SOP illustration 
 
 ArogyaDoot brings paper-to-digital documentation, guideline discovery and learning into the same mobile workflow. For ASHAs, this can reduce repetitive data entry and make guidance easier to find. For families, structured records and due-visit tracking can support continuity of care. For health programmes, local-first processing and multilingual interactions offer a design that could be adapted to other community-health workflows without assuming permanent connectivity. These are intended benefits, not measured patient outcomes.
 
-## A frontline healthcare co-worker — not just a chatbot
+## A frontline healthcare co-worker â€” not just a chatbot
 
-ASHAs support communities of roughly 1,000–2,000 people, depending on the setting. ArogyaDoot brings their paper records, household visits, official guidelines and learning activities into one Android workflow. Its core design goal is to keep assistance available where connectivity cannot be taken for granted.
+ASHAs support communities of roughly 1,000â€“2,000 people, depending on the setting. ArogyaDoot brings their paper records, household visits, official guidelines and learning activities into one Android workflow. Its core design goal is to keep assistance available where connectivity cannot be taken for granted.
 
 ![Illustrated ASHA challenges and ArogyaDoot responses](docs/images/asha-challenges.svg)
 
@@ -83,7 +83,7 @@ On-device generation requires a compatible phone with Nano provisioned. Original
 
 ### Multilingual and accessible
 
-Ask in English, Hindi or Roman Hindi/Hinglish. Voice input reduces typing, and English/Hindi read-aloud supports workers who prefer listening. For example: “What are newborn danger signs?”, “नवजात शिशु के खतरे के लक्षण क्या हैं?” or “Bacche me khatre ke lakshan kya hain?”
+Ask in English, Hindi or Roman Hindi/Hinglish. Voice input reduces typing, and English/Hindi read-aloud supports workers who prefer listening. For example: â€œWhat are newborn danger signs?â€, â€œà¤¨à¤µà¤œà¤¾à¤¤ à¤¶à¤¿à¤¶à¥ à¤•à¥‡ à¤–à¤¤à¤°à¥‡ à¤•à¥‡ à¤²à¤•à¥à¤·à¤£ à¤•à¥à¤¯à¤¾ à¤¹à¥ˆà¤‚?â€ or â€œBacche me khatre ke lakshan kya hain?â€
 
 ### Privacy-aware by design
 
@@ -202,3 +202,19 @@ This is a research prototype, not a clinically validated decision authority. Ver
 ## Licensing
 
 Original code: [MIT](LICENSE). Third-party software, model weights, voices and government materials retain their respective terms. See [third-party notices](THIRD_PARTY_NOTICES.md). Redistribution clearance for all bundled assets is not yet independently established.
+
+## More real workflow screens
+
+To help judges understand the complete field workflow, additional real app screens extracted from the demonstration video are available here:
+
+- [Additional workflow screens](docs/WORKFLOW_SHOWCASE.md)
+
+### Workflow at a glance
+
+| Step | What the worker does | Visual |
+|---|---|---|
+| Start from the dashboard | Review the day, connectivity state and actions | ![Dashboard](docs/images/demo/workflow-home-actions.jpg) |
+| Select the beneficiary | Search the person or household being visited | ![People search](docs/images/demo/workflow-people-search.jpg) |
+| Record the visit | Open the structured form and enter details | ![Visit form](docs/images/demo/workflow-visit-form.jpg) |
+| Use voice assistance | Speak naturally to help fill the form | ![Voice fill](docs/images/demo/workflow-voice-fill.jpg) |
+| Ask SOP | Get official guidance with citations | ![Ask SOP entry](docs/images/demo/workflow-ask-sop-entry.jpg) |
