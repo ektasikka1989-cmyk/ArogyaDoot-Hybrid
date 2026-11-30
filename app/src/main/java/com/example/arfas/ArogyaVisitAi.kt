@@ -317,8 +317,13 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     }
 
     /** OnDeviceRAG-derived retrieval-first workflow, common to all languages. */
+    /** 30 Nov 2026: Ask SOP, the online check and the visit assistant run off the main thread (the screen keeps moving). */
     suspend fun sopNavigate(plan: SopNavPlan, turns: List<SopClarificationTurn> = emptyList(),
-                            reviewedAttachmentText: String = ""): SopNavResults {
+                            reviewedAttachmentText: String = ""): SopNavResults =
+        withContext(Dispatchers.Default) { sopNavigateNow(plan, turns, reviewedAttachmentText) }
+
+    private suspend fun sopNavigateNow(plan: SopNavPlan, turns: List<SopClarificationTurn>,
+                            reviewedAttachmentText: String): SopNavResults {
         // 21 Nov 2026 (phone test: first question after an app start answered at exactly 180 s): the 180-s answer
         // time used to include waiting for another AI task and for the phone model to load (about 2 minutes after
         // a restart), so the answer was cut off. Now the clock starts once the AI is free and the model is loaded;
@@ -349,7 +354,9 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
      * and no visit or patient record is added. Returns the online answer (null when unavailable) and its label or the
      * reason it could not run.
      */
-    suspend fun sopCheckOnline(results: SopNavResults): Pair<String?, String> {
+    suspend fun sopCheckOnline(results: SopNavResults): Pair<String?, String> = withContext(Dispatchers.Default) { sopCheckOnlineNow(results) }
+
+    private suspend fun sopCheckOnlineNow(results: SopNavResults): Pair<String?, String> {
         val ctx = appContext ?: return null to "online model is not set up"
         if (!MetaOnline.hasInternet(ctx)) return null to "no internet"
         // BuildHybridAI 2026: "Check online" asks cloud Gemini (Firebase AI Logic) with the same prompt and the same checks.
@@ -659,7 +666,9 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     fun lastAttachProblem(): String = attachments?.lastStageProblem.orEmpty()
     fun clearAttachments() { attachments?.clearPending() }
 
-    suspend fun run(request:ArogyaAiRequest):ArogyaAiResult {
+    suspend fun run(request:ArogyaAiRequest):ArogyaAiResult = withContext(Dispatchers.Default) { runNow(request) }
+
+    private suspend fun runNow(request:ArogyaAiRequest):ArogyaAiResult {
         applyEvidenceSize()
         val started = System.nanoTime()
         // 1. Danger-sign rules: instant, no model. URGENT stops here unless the worker asked for guidance after it.
