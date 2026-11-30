@@ -184,6 +184,11 @@ object ArogyaFirebaseHybrid {
 
     /** Gemini Nano 4 preview if the phone has it (or can download it), else the stable Nano. Returns the status used. */
     suspend fun pickNanoOption(): String {
+        val before = nanoPreview; var decided = false
+        try { return pickNanoOptionNow().also { decided = true } } finally { if (!decided) nanoPreview = before }
+    }
+
+    private suspend fun pickNanoOptionNow(): String {
         // 30 Nov 2026 (phone test: card and voice form fell back to fixed rules): the remembered status is set only once
         // the whole check has finished. Before, a check stopped half-way (Setup's 8 s limit) could leave the preview's
         // "UNAVAILABLE" remembered while the stable Nano was fine, and every feature then skipped Nano.

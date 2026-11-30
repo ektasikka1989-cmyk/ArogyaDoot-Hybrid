@@ -85,6 +85,11 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     private suspend fun hybridGenerate(prompt: String, mode: ArogyaHybridPolicy.Mode, deviceTokens: Int, cloudTokens: Int,
                                        format: ArogyaStreamStop.Format, endLabel: String, limitMs: Long,
                                        onPartial: ((String) -> Unit)? = null): ArogyaFirebaseHybrid.Reply? {
+        // 30 Nov 2026: a phone-only step first makes sure the Nano status is known and complete (re-checked if negative),
+        // so the right Nano model (preview or stable) is asked; when Nano really cannot run, the fixed rules answer at once.
+        if (mode == ArogyaHybridPolicy.Mode.ONLY_ON_DEVICE && !ArogyaFirebaseHybrid.nanoUsable()) {
+            Log.w(TAG, "AROGYA_HYBRID_NANO_UNAVAILABLE status=${ArogyaFirebaseHybrid.lastNanoStatus}"); return null
+        }
         val sb = StringBuilder(); var src = ""
         val t = System.currentTimeMillis()
         val r = try {
@@ -1510,6 +1515,8 @@ class ArogyaVisitAi(private val runtime:AndroBaselineRuntime,private val feature
     suspend fun voiceStock(transcript: String, catalog: List<String>): Triple<List<VoiceStockLine>, String, Long> = aiLock {
         val t = System.currentTimeMillis()
         check(transcript.trim().length >= 4) { "Speak the stock change first." }
+        // 30 Nov 2026: speech-to-text writes small counts as words ("five packets"); read them as digits (rules and model).
+        val transcript = ArogyaOfficialForms.spelledCounts(transcript)
         var lines = ArogyaVoiceStock.ground(ArogyaVoiceStock.parseRules(transcript, catalog), transcript, catalog)
         var by = "On-phone rules (offline): patterns"
         // Rules understood only part of it: the model reads the whole note too, and new items are added (rules win per item).

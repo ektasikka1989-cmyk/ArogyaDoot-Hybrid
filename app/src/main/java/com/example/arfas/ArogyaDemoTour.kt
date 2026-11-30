@@ -96,8 +96,8 @@ class ArogyaDemoSpeech(private val tts: TextToSpeech?) {
             .filter { it.locale?.language == lang }
         if (vs.isEmpty()) { Log.w("ArogyaDemo", "AROGYA_DEMO_TTS lang=$lang voices=none"); return false }
         // 23 Nov 2026 (demo recording): the most natural voice (Indian accent, highest quality), not the first by name.
-        val pick = ArogyaDemoVoiceNote.bestVoice(vs, lang, MetaOnline.hasInternet(context))
-            ?: vs.sortedWith(compareBy({ it.isNetworkConnectionRequired }, { it.name })).first()
+        // 30 Nov 2026: installed offline voices only (ArogyaVoices); the narration never uses network synthesis.
+        val pick = ArogyaVoices.pick(context, t, lang) ?: run { Log.w("ArogyaDemo", "AROGYA_DEMO_TTS lang=$lang offline_voice=none"); return false }
         voiceName = pick.name
         voiceCloud = pick.isNetworkConnectionRequired
         voiceLabel = "Android voice (${if (voiceCloud) "online" else "offline"})"
@@ -107,7 +107,7 @@ class ArogyaDemoSpeech(private val tts: TextToSpeech?) {
         fun say(i: Int) {
             if (g != gen || i >= sentences.size) return
             main.post { if (g == gen) onSentence(i) }
-            runCatching { t.speak(sentences[i], TextToSpeech.QUEUE_FLUSH, null, "demo-$g-$i") }
+            runCatching { t.speak(sentences[i], TextToSpeech.QUEUE_FLUSH, ArogyaVoices.offlineParams(), "demo-$g-$i") }
         }
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) {}

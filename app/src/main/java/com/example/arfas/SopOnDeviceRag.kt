@@ -311,7 +311,7 @@ internal class SopOnDeviceRag(
                 val (action, drafted) = SopRagAnswer.splitAction(raw?.let(SopRagAnswer::trimLoop).orEmpty())
                 // Tag lines (ASK / DIFFERENT / NOT FOUND) are not acted on per problem; the sentence after NOT FOUND is kept.
                 val text0 = SopProblemAnswers.renumber(SopRagDecision.tags(drafted).body, p, all)
-                val text = if (!citeSupport()) text0 else SopCiteSupport.check(text0, all.map(SopRagAnswer::rerankText), (SopRagLanguage.style(original)==SopRagLanguage.Style.HINDI_SCRIPT), rerank).text
+                val text = if (!citeSupport()) text0 else (SopRagLanguage.style(original)==SopRagLanguage.Style.HINDI_SCRIPT).let { hi -> SopCiteSupport.withoutDelayedReferral(SopCiteSupport.check(text0, all.map(SopRagAnswer::rerankText), hi, rerank), action == SopRagAnswer.ACTION_REFER, hi).text }
                 val ok = SopProblemAnswers.cited(text)
                 val status = if (ok) SopProblemAnswers.DONE else if (failed || raw == null) SopProblemAnswers.NOT_FINISHED else SopProblemAnswers.NOT_FOUND
                 val w = setProblem(i) { it.copy(status = status, answer = if (ok) text else "", action = action,

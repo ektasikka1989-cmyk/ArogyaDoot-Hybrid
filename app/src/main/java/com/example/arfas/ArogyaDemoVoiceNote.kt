@@ -72,6 +72,8 @@ object ArogyaDemoVoiceNote {
             if (!ok) return null
             val lang = if (hindi) Locale("hi", "IN") else Locale("en", "IN")
             if (t.setLanguage(lang) < TextToSpeech.LANG_AVAILABLE) return null
+            // 30 Nov 2026: an installed offline voice only (never network synthesis); without one the written note is used.
+            if (!ArogyaVoices.useOffline(context, t, if (hindi) "hi" else "en")) return null
             t.setPitch(1.3f); t.setSpeechRate(0.95f)        // a different-sounding speaker from the narrator (restored 24 Nov 2026)
             runCatching { file.delete() }
             val done = withTimeoutOrNull(60_000) {
@@ -82,7 +84,7 @@ object ArogyaDemoVoiceNote {
                         @Deprecated("Deprecated in Java") override fun onError(id: String?) { if (cont.isActive) cont.resume(false) }
                         override fun onError(id: String?, code: Int) { if (cont.isActive) cont.resume(false) }
                     })
-                    if (t.synthesizeToFile(text, Bundle(), file, "demo-note") != TextToSpeech.SUCCESS && cont.isActive) cont.resume(false)
+                    if (t.synthesizeToFile(text, ArogyaVoices.offlineParams(), file, "demo-note") != TextToSpeech.SUCCESS && cont.isActive) cont.resume(false)
                 }
             } == true
             if (!done) null else ArogyaWav.decode(file.readBytes())?.takeIf { it.size > RATE }

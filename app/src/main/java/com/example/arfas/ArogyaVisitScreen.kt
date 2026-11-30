@@ -271,7 +271,7 @@ fun ArogyaVisitScreen(
         // 30 Nov 2026: installed offline voices only (ArogyaVoices); a network voice is never used for patient details.
         val pick=if(ttsReady && all.isNotEmpty()) ArogyaVoices.pick(context,tts,lang) else null
         if(pick==null) voiceMissing=lang
-        else { tts.voice=pick; tts.setSpeechRate(0.9f); lastSpoken=text; tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"arogya-step") }
+        else { tts.voice=pick; tts.setSpeechRate(0.9f); lastSpoken=text; tts.speak(text,TextToSpeech.QUEUE_FLUSH,ArogyaVoices.offlineParams(),"arogya-step") }
     }
     DisposableEffect(tts) {
         // Gap item 2: a failed utterance retries once with the best offline voice.
@@ -282,7 +282,7 @@ fun ArogyaVisitScreen(
                 if(!speakRetried && lastSpoken.isNotBlank()) {
                     speakRetried=true
                     val off=pickVoice(lastSpoken,false)
-                    if(off!=null) { tts.voice=off; tts.setSpeechRate(0.9f); tts.speak(lastSpoken,TextToSpeech.QUEUE_FLUSH,null,"arogya-step-retry") }
+                    if(off!=null) { tts.voice=off; tts.setSpeechRate(0.9f); tts.speak(lastSpoken,TextToSpeech.QUEUE_FLUSH,ArogyaVoices.offlineParams(),"arogya-step-retry") }
                 }
             }
         })
